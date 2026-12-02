@@ -1,0 +1,45 @@
+-- Daily deals: every pack's seven prompts for a date. Applied by scripts/generate/publish.mjs on
+-- every run, so each statement is safe to repeat.
+--
+-- Players never connect to the database. The site's /api/deal route reads one deal at a time and
+-- only for dates that have started somewhere in the world, so future deals and the queue stay private.
+
+create table if not exists prompts (
+  id text primary key,
+  pack text not null check (pack in ('general', 'hiphop', 'pop')),
+  source text not null check (source in ('curated', 'generated')),
+  template text,
+  subject text,
+  text text not null,
+  rule text,
+  -- The game's Answer[] as-is: matching runs in the browser, so a prompt ships in one row.
+  answers jsonb not null check (jsonb_typeof(answers) = 'array'),
+  status text not null default 'queued' check (status in ('queued', 'retired')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists deals (
+  pack text not null check (pack in ('general', 'hiphop', 'pop')),
+  date date not null,
+  prompt_ids text[] not null check (cardinality(prompt_ids) = 7),
+  created_at timestamptz not null default now(),
+  primary key (pack, date)
+);
+
+create index if not exists prompts_pack_status_idx on prompts (pack, status);
+
+-- Generated prompts that failed a gate. The nightly generator skips these subjects.
+create table if not exists rejects (
+  id text primary key,
+  reason text not null,
+  created_at timestamptz not null default now()
+);
+
+-- "Report this prompt" from the results screen, one per device. Three retire the prompt,
+-- and the next publish replaces it in any deal that hasn't locked yet.
+create table if not exists reports (
+  prompt_id text not null references prompts (id) on delete cascade,
+  device text not null check (length(device) between 8 and 64),
+  created_at timestamptz not null default now(),
+  primary key (prompt_id, device)
+);

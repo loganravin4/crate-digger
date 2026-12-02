@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PackMeta } from "@/data/packs";
 import type { Answer, Prompt } from "@/data/types";
 import { dailyPrompts, issueNumber, localDateKey, practicePrompts } from "@/lib/daily";
+import { fetchDeal } from "@/lib/deals";
 import { matchDetailed } from "@/lib/match";
 import { loadTail, withTail } from "@/lib/tails";
 import { pointsFor, ROUNDS, SECONDS, tierOf } from "@/lib/score";
@@ -69,16 +70,33 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     setRelaxed(settings.relaxedTimer);
     setSoundOn(settings.sound);
     sound.setEnabled(settings.sound);
-    setPrompts(deal);
-    if (saved?.done) {
-      setPicks(saved.picks);
-      setStats(recordFinish(saved));
-      setPhase("done");
-    } else {
-      if (saved?.picks.length) setPicks(saved.picks);
-      setPhase("intro");
-    }
     /* eslint-enable react-hooks/set-state-in-effect */
+
+    const begin = (dealt: Prompt[]) => {
+      setPrompts(dealt);
+      if (saved?.done) {
+        setPicks(saved.picks);
+        setStats(recordFinish(saved));
+        setPhase("done");
+      } else {
+        if (saved?.picks.length) setPicks(saved.picks);
+        setPhase("intro");
+      }
+    };
+    if (practice) {
+      begin(deal);
+      return;
+    }
+    // The published deal wins when there is one. A run already started on the other deal keeps it.
+    let live = true;
+    void fetchDeal(meta.id, key).then((remote) => {
+      if (!live) return;
+      const started = saved?.picks.map((p) => p.promptId) ?? [];
+      begin(remote && started.every((id) => remote.some((p) => p.id === id)) ? remote : deal);
+    });
+    return () => {
+      live = false;
+    };
   }, [meta.id, pool, practice]);
 
   const round = picks.length;
@@ -238,6 +256,8 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     let live = true;
     for (const id of ids) {
       if (tails[id]) continue;
+      // Generated prompts carry their long tail inline; only curated ones have a tail file.
+      if (prompts.find((p) => p.id === id)?.answers.some((a) => a.tail)) continue;
       void loadTail(id).then((t) => {
         if (live && t.length) setTails((prev) => (prev[id] ? prev : { ...prev, [id]: t }));
       });
