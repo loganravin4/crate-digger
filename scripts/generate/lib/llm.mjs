@@ -13,6 +13,10 @@ const GAP_MS = Number(process.env.CRATE_LLM_GAP_MS ?? (PROVIDER === "gemini" ? 7
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let last = 0;
+let fellBack = false;
+
+/** Whether the last call was answered by the fallback model. */
+export const usedFallback = () => fellBack;
 
 export const providerName = () => (PROVIDER === "gemini" ? `gemini (${GEMINI_MODEL})` : PROVIDER === "claude" ? `claude (${CLAUDE_MODEL})` : PROVIDER);
 
@@ -46,6 +50,7 @@ async function gemini(system, user, schema) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   let model = GEMINI_MODEL;
+  fellBack = false;
   for (let attempt = 0; attempt < 6; attempt++) {
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
@@ -64,6 +69,7 @@ async function gemini(system, user, schema) {
     // A busy model ("high demand") can stay busy for hours: after two tries, use the lighter one.
     if (res.status === 503 && attempt >= 1 && GEMINI_FALLBACK && model !== GEMINI_FALLBACK) {
       model = GEMINI_FALLBACK;
+      fellBack = true;
       process.stderr.write(` [${GEMINI_MODEL} busy, using ${model}]`);
       continue;
     }

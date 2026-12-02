@@ -15,7 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { complete, providerName } from "./lib/llm.mjs";
+import { complete, providerName, usedFallback } from "./lib/llm.mjs";
 import { normalize } from "./lib/wiki.mjs";
 import { gate } from "./tier.mjs";
 
@@ -203,6 +203,8 @@ for (const pack of packs) {
       if (process.env.CRATE_LLM !== "mock" && fs.existsSync(cached)) reply = JSON.parse(fs.readFileSync(cached, "utf8"));
       else {
         reply = await complete({ system: SYSTEM, user, schema: SCHEMA, mock: mockFor(p) });
+        // The lighter model states guesses as facts; its quips don't publish unreviewed.
+        if (usedFallback()) reply.quips = [];
         calls++;
         if (process.env.CRATE_LLM !== "mock") fs.writeFileSync(cached, JSON.stringify(reply));
       }
