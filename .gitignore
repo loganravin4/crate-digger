@@ -52,4 +52,8 @@ next-env.d.ts
 /LAUNCH-GATE.md
 /AGENTS.md
 /CLAUDE.md
+/ENDLESS-PLAN.md
 /scripts/rarity/
+/scripts/generate/.cache/
+/scripts/generate/out/
+/public/lab/

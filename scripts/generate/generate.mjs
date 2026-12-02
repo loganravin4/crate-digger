@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+// Phase 1 prompt generator: templates over Wikipedia categories, tiered by pageviews, gated.
+//
+//   node scripts/generate/generate.mjs [--per 4] [--pack hiphop] [--template songs-by]
+//
+// Writes scripts/generate/out/<pack>.json (game Prompt shape plus review fields) and out/review.md.
+// Responses are cached in scripts/generate/.cache for two weeks, so reruns are fast.
+
+import fs from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { stats } from "./lib/http.mjs";
+import { articleSignals, display, normalize, subjectFacts } from "./lib/wiki.mjs";
+import { TEMPLATES } from "./templates.mjs";
+import { assignTiers, gate, KNOWN_VIEWS } from "./tier.mjs";
+
+const { values: opt } = parseArgs({ options: { per: { type: "string", default: "4" }, pack: { type: "string" }, template: { type: "string" } } });
+const PER = Number(opt.per);
+const PACKS = ["general", "hiphop", "pop"].filter((p) => !opt.pack || p === opt.pack);
+const ALIASES_FOR = 60; // only the answers people actually type need alternate spellings
+const MAX_ALIASES = 5;
+
+const root = path.resolve(import.meta.dirname, "../..");
+const outDir = path.join(import.meta.dirname, "out");
+fs.mkdirSync(outDir, { recursive: true });
+
+// Hand-made prompts already cover these; don't generate them again.
+const curated = new Set(
+  ["general", "hiphop", "pop"].flatMap((id) => JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${id}.json`), "utf8")).prompts.map((p) => normalize(p.text))),
+);
+
+const slug = (s) => normalize(s).slice(0, 40);
+const log = (...a) => console.error(...a);
+
+function seededPick(list, n, seed) {
+  const pool = [...list];
+  let h = [...seed].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const out = [];
+  while (out.length < n && pool.length) {
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    out.push(pool.splice(h % pool.length, 1)[0]);
+  }
+  return out;
+}
+
+/** Which packs a subject belongs in. General takes anything widely covered; genre packs need the genre. */
+function packsFor(tpl, subject, facts) {
+  if (subject.packs) return subject.packs;
+  if (tpl.packs?.length === 1) return tpl.packs;
+  const f = facts.get(subject.article ?? subject.name);
+  if (!f) return [];
+  const out = [];
+  if (f.sitelinks >= 60) out.push("general");
+  for (const p of ["hiphop", "pop"]) if (f.packs.has(p) && f.sitelinks >= 25) out.push(p);
+  return out.filter((p) => !tpl.packs || tpl.packs.includes(p));
+}
+
+const RELEASE = /\b(vol\.?|volume|best of|greatest hits|b-sides|oldies|tour|live|ep|album|mixtape|remix(es)?|collection|anthology|discography|songs)\b/i;
+const FILLER = new Set(["lil", "little", "the", "dj", "mc", "young", "big", "mr", "ms", "miss", "of", "and", "a", "da", "tha", "song"]);
+const words = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !FILLER.has(w));
+const bigrams = (s) => new Set([...Array(Math.max(0, s.length - 1))].map((_, i) => s.slice(i, i + 2)));
+function dice(x, y) {
+  const a = bigrams(x);
+  const b = bigrams(y);
+  if (!a.size || !b.size) return 0;
+  let n = 0;
+  for (const g of a) if (b.has(g)) n++;
+  return (2 * n) / (a.size + b.size);
+}
+
+/** Whether a redirect is plausibly the same name: a shared real word, or a close spelling of the name or one of its words. */
+function sameName(alias, name) {
+  if (RELEASE.test(alias)) return false;
+  const aw = words(alias);
+  // "Pitbull rapper", "The Best of Mac Dre": the name plus extra words is a qualifier or a release, not a spelling.
+  if (normalize(alias).includes(normalize(name)) && alias.split(/\s+/).length > name.split(/\s+/).length) return false;
+  const nw = new Set(words(name));
+  if (aw.some((w) => nw.has(w))) return true;
+  const ak = normalize(alias);
+  return [normalize(name), ...nw].some((k) => dice(ak, k) >= 0.5);
+}
+
+async function build(tpl, subject, pack) {
+  let titles = [...new Set(await tpl.answers(subject))];
+  if (tpl.genreOnly && pack !== "general") {
+    const facts = await subjectFacts(titles);
+    titles = titles.filter((t) => facts.get(t)?.packs.has(pack));
+  }
+  const signals = await articleSignals(titles, { redirects: false });
+  const byKey = new Map();
+  const subjectKey = normalize(subject.name);
+  for (const s of signals.values()) {
+    const name = display(s.title);
+    if (!name) continue;
+    const key = normalize(name);
+    if (!key || key === subjectKey) continue;
+    // Wikidata genre tags are generous (Bowie is tagged hip-hop); the short description has to agree.
+    if (tpl.genreOnly && pack === "hiphop" && !/\brap|hip.?hop/i.test(s.description ?? "")) continue;
+    // A wrestler with one rap album is a valid answer, not a Radio Edit: rank misfits as if far less viewed.
+    const fits = !tpl.fits || !s.description || tpl.fits.test(s.description);
+    const score = fits ? s.views : Math.round(s.views / 20);
+    const prev = byKey.get(key);
+    if (!prev || score > prev.score) byKey.set(key, { name, title: s.title, views: s.views, score, fits });
+  }
+  const ranked = [...byKey.values()].sort((a, b) => b.score - a.score);
+
+  // Redirects to the top answers become aliases, but only ones that look like the same name
+  // ("Flo Rider", "2Pac"). Songs and albums folded into an artist's page ("Birthday") don't.
+  const top = ranked.slice(0, ALIASES_FOR);
+  const redirects = await articleSignals(top.map((a) => a.title));
+  for (const a of top) {
+    const r = redirects.get(a.title);
+    const own = normalize(a.name);
+    const seen = new Set([own]);
+    a.aliases = (r?.redirects ?? [])
+      .map(display)
+      .filter((x) => x && x.length <= 45 && !x.includes(":") && sameName(x, a.name))
+      .filter((x) => {
+        const k = normalize(x);
+        if (!k || seen.has(k) || byKey.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((x, y) => x.length - y.length)
+      .slice(0, MAX_ALIASES);
+  }
+
+  const id = `${pack}-${tpl.id}-${slug(subject.name)}`;
+  const known = tpl.known ?? KNOWN_VIEWS;
+  const { answers, grailCandidates } = assignTiers(id, ranked, known);
+  const prompt = {
+    id,
+    pack,
+    template: tpl.id,
+    subject: subject.name,
+    text: tpl.text(subject, pack),
+    known,
+    ...(tpl.rule ? { rule: tpl.rule } : {}),
+    answers: answers.map((a) => ({
+      name: a.name,
+      ...(a.aliases?.length ? { aliases: a.aliases } : {}),
+      tier: a.tier,
+      ...(a.tier === "white-label" ? { tail: true } : {}),
+      views: a.views,
+      ...(a.fits ? {} : { misfit: true }),
+    })),
+    grailCandidates,
+  };
+  prompt.fails = gate(prompt);
+  return prompt;
+}
+
+const results = Object.fromEntries(PACKS.map((p) => [p, []]));
+for (const tpl of TEMPLATES) {
+  if (opt.template && tpl.id !== opt.template) continue;
+  log(`\n${tpl.id}: finding subjects`);
+  const subjects = (await tpl.subjects()).filter((s) => s.size >= tpl.minSize && !curated.has(normalize(tpl.text(s, "general"))));
+  const needFacts = subjects.filter((s) => !s.packs && !(tpl.packs?.length === 1));
+  const facts = needFacts.length ? await subjectFacts(needFacts.map((s) => s.article ?? s.name)) : new Map();
+  log(`  ${subjects.length} subjects with ${tpl.minSize}+ answers`);
+
+  for (const pack of PACKS) {
+    const eligible = subjects.filter((s) => packsFor(tpl, s, facts).includes(pack));
+    if (!eligible.length) continue;
+    // Prefer subjects people know: rank by how many wikis cover them, then sample from the top.
+    const known = eligible.sort((a, b) => (facts.get(b.article ?? b.name)?.sitelinks ?? 0) - (facts.get(a.article ?? a.name)?.sitelinks ?? 0)).slice(0, 150);
+    log(`  ${pack}: ${eligible.length} eligible`);
+    for (const s of seededPick(known, PER, `${pack}:${tpl.id}`)) {
+      process.stderr.write(`    ${s.name}…`);
+      const p = await build(tpl, s, pack);
+      results[pack].push(p);
+      log(` ${p.answers.length} answers ${p.fails.length ? "✗ " + p.fails.join(", ") : "✓"}`);
+    }
+  }
+}
+
+// Passing prompts also go to public/lab for the local /lab/<pack> page (gitignored, 404 in production).
+const labDir = path.join(root, "public/lab");
+fs.mkdirSync(labDir, { recursive: true });
+for (const [pack, list] of Object.entries(results)) {
+  fs.writeFileSync(path.join(outDir, `${pack}.json`), JSON.stringify(list, null, 1) + "\n");
+  const playable = list.filter((p) => !p.fails.length).map(({ id, text, rule, answers }) => ({ id, text, ...(rule ? { rule } : {}), answers }));
+  fs.writeFileSync(path.join(labDir, `${pack}.json`), JSON.stringify(playable) + "\n");
+}
+
+// A page to read by eye: what a player would see, and why anything was rejected.
+const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+const lines = ["# Generated prompts", "", `Well-known means ${fmt(KNOWN_VIEWS)}+ Wikipedia views in 60 days (songs: 4k).`, ""];
+for (const [pack, list] of Object.entries(results)) {
+  lines.push(`## ${pack} (${list.filter((p) => !p.fails.length).length} pass / ${list.length})`, "");
+  for (const p of list) {
+    const by = (t) => p.answers.filter((a) => a.tier === t);
+    const show = (t, n) => by(t).slice(0, n).map((a) => `${a.name}${a.aliases ? ` _(${a.aliases.join(", ")})_` : ""} ${fmt(a.views)}`).join(" · ");
+    lines.push(`### ${p.fails.length ? "✗" : "✓"} ${p.text}${p.rule ? ` — ${p.rule}` : ""}`);
+    lines.push(`${p.answers.length} answers · \`${p.id}\`${p.fails.length ? ` · **rejected: ${p.fails.join(", ")}**` : ""}`, "");
+    lines.push(`- **Radio Edit:** ${show("radio-edit", 8)}`);
+    lines.push(`- **Staff Pick:** ${show("staff-pick", 6)}`);
+    lines.push(`- **Album Track:** ${show("album-track", 5)}`);
+    lines.push(`- **B-Side:** ${show("b-side", 5)}`);
+    lines.push(`- **White Label:** ${show("white-label", 5)}`);
+    lines.push(`- **Holy Grail:** ${show("holy-grail", 1)} (other candidates: ${p.grailCandidates.slice(1).join(", ")})`, "");
+  }
+}
+fs.writeFileSync(path.join(outDir, "review.md"), lines.join("\n"));
+log(`\nDone. ${stats.network} requests, ${stats.cached} from cache. See scripts/generate/out/review.md`);
