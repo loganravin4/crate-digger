@@ -32,6 +32,16 @@ const curated = new Set(
 const slug = (s) => normalize(s).slice(0, 40);
 const log = (...a) => console.error(...a);
 
+// With a database, skip subjects already published or already rejected, so each night's run makes new prompts.
+const seen = new Set();
+if (process.env.DATABASE_URL) {
+  const { neon } = await import("@neondatabase/serverless");
+  const sql = neon(process.env.DATABASE_URL);
+  for (const r of await sql`select id from prompts union select id from rejects`) seen.add(r.id);
+  log(`${seen.size} prompts already published or rejected`);
+}
+const promptId = (pack, tpl, subject) => `${pack}-${tpl.id}-${slug(subject.name)}`;
+
 function seededPick(list, n, seed) {
   const pool = [...list];
   let h = [...seed].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
@@ -125,7 +135,7 @@ async function build(tpl, subject, pack) {
       .slice(0, MAX_ALIASES);
   }
 
-  const id = `${pack}-${tpl.id}-${slug(subject.name)}`;
+  const id = promptId(pack, tpl, subject);
   const known = tpl.known ?? KNOWN_VIEWS;
   const { answers, grailCandidates } = assignTiers(id, ranked, known);
   const prompt = {
@@ -160,7 +170,7 @@ for (const tpl of TEMPLATES) {
   log(`  ${subjects.length} subjects with ${tpl.minSize}+ answers`);
 
   for (const pack of PACKS) {
-    const eligible = subjects.filter((s) => packsFor(tpl, s, facts).includes(pack));
+    const eligible = subjects.filter((s) => packsFor(tpl, s, facts).includes(pack) && !seen.has(promptId(pack, tpl, s)));
     if (!eligible.length) continue;
     // Prefer subjects people know: rank by how many wikis cover them, then sample from the top.
     const known = eligible.sort((a, b) => (facts.get(b.article ?? b.name)?.sitelinks ?? 0) - (facts.get(a.article ?? a.name)?.sitelinks ?? 0)).slice(0, 150);

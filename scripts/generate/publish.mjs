@@ -40,6 +40,13 @@ if (sql && !DRY) {
   // The HTTP driver sends one statement per query.
   const schema = fs.readFileSync(path.join(root, "db/schema.sql"), "utf8").replace(/--.*$/gm, "");
   for (const stmt of schema.split(";").map((s) => s.trim()).filter(Boolean)) await sql.query(stmt);
+  // Reported prompts come out of every deal that hasn't locked; the schedule below refills those days.
+  const pulled = await sql`
+    delete from deals
+    where date > ${LOCKED_THROUGH}::date
+      and prompt_ids && array(select id from prompts where status = 'retired')
+    returning pack, to_char(date, 'YYYY-MM-DD') as date`;
+  if (pulled.length) console.error(`Pulled ${pulled.length} upcoming deals that held a retired prompt.`);
 }
 
 // The game's Answer shape only; review fields (views, misfit) stay local.
@@ -62,6 +69,7 @@ const row = (p, pack, source) => ({
 });
 
 const local = [];
+const rejected = [];
 for (const pack of PACKS) {
   const curated = JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${pack}.json`), "utf8")).prompts;
   local.push(...curated.map((p) => row(p, pack, "curated")));
@@ -70,6 +78,7 @@ for (const pack of PACKS) {
   const generated = new Map(read(path.join(outDir, `${pack}.json`)).map((p) => [p.id, p]));
   for (const p of read(path.join(outDir, `${pack}.polished.json`))) generated.set(p.id, p);
   local.push(...[...generated.values()].filter((p) => !p.fails?.length).map((p) => row(p, pack, "generated")));
+  rejected.push(...[...generated.values()].filter((p) => p.fails?.length).map((p) => ({ id: p.id, reason: p.fails.join("; ") })));
 }
 
 const deals = sql && !DRY ? await sql`select pack, to_char(date, 'YYYY-MM-DD') as date, prompt_ids from deals where date >= ${day(-365)}::date order by date` : [];
@@ -89,7 +98,16 @@ if (sql && !DRY) {
     );
   }
 }
-console.error(`Prompts: ${local.length} local, ${upload.length} ${DRY ? "would be uploaded" : "uploaded"} (${local.length - upload.length} locked in live deals).`);
+if (sql && !DRY && rejected.length) {
+  // A prompt that passes later (say, after a fix to a template) can still publish: rejects only steer the generator.
+  await sql.query(
+    `insert into rejects (id, reason) select id, reason from jsonb_to_recordset($1::jsonb) as r(id text, reason text)
+     where not exists (select 1 from prompts p where p.id = r.id)
+     on conflict (id) do update set reason = excluded.reason`,
+    [JSON.stringify(rejected)],
+  );
+}
+console.error(`Prompts: ${local.length} local, ${upload.length} ${DRY ? "would be uploaded" : "uploaded"} (${local.length - upload.length} locked in live deals), ${rejected.length} rejected.`);
 
 // The queue to deal from: everything in the database that isn't retired, plus this run's uploads.
 const remote = sql && !DRY ? await sql`select id, pack, template, subject, status from prompts` : [];
