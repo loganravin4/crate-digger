@@ -1,11 +1,12 @@
 // The language pass's model call, behind one function so the provider can change.
 //
-//   CRATE_LLM=gemini (default)  needs GEMINI_API_KEY; model from GEMINI_MODEL
+//   CRATE_LLM=gemini (default)  needs GEMINI_API_KEY; model from GEMINI_MODEL, GEMINI_FALLBACK_MODEL when busy
 //   CRATE_LLM=claude            needs ANTHROPIC_API_KEY (or `ant auth login`) and `npm i -D @anthropic-ai/sdk`
 //   CRATE_LLM=mock              no network: a canned answer that exercises validation and merging
 
 const PROVIDER = process.env.CRATE_LLM ?? "gemini";
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+const GEMINI_FALLBACK = process.env.GEMINI_FALLBACK_MODEL ?? "gemini-3.5-flash-lite";
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
 // Free tiers allow only a few requests a minute; space them out.
 const GAP_MS = Number(process.env.CRATE_LLM_GAP_MS ?? (PROVIDER === "gemini" ? 7000 : 0));
@@ -44,12 +45,13 @@ function textOf(data) {
 async function gemini(system, user, schema) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
+  let model = GEMINI_MODEL;
   for (let attempt = 0; attempt < 6; attempt++) {
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
       headers: { "x-goog-api-key": key, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
       body: JSON.stringify({
-        model: GEMINI_MODEL,
+        model,
         system_instruction: system,
         input: user,
         response_format: { type: "text", mime_type: "application/json", schema },
@@ -59,6 +61,12 @@ async function gemini(system, user, schema) {
     if (res.ok) return JSON.parse(textOf(await res.json()));
     const body = await res.text();
     if (res.status !== 429 && res.status < 500) throw new Error(`Gemini ${res.status}: ${body.slice(0, 400)}`);
+    // A busy model ("high demand") can stay busy for hours: after two tries, use the lighter one.
+    if (res.status === 503 && attempt >= 1 && GEMINI_FALLBACK && model !== GEMINI_FALLBACK) {
+      model = GEMINI_FALLBACK;
+      process.stderr.write(` [${GEMINI_MODEL} busy, using ${model}]`);
+      continue;
+    }
     const retry = Number(res.headers.get("retry-after")) || 30 * (attempt + 1);
     process.stderr.write(` [gemini ${res.status} ${retry}s]`);
     await sleep(retry * 1000);

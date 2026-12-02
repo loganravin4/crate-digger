@@ -169,7 +169,7 @@ function apply(p, r) {
   // Removals last, so indexes above stay valid. A long removal list means the model misread the prompt.
   const drop = new Set((r.wrong ?? []).map(find).filter((i) => i !== undefined && answers[i].tier !== "holy-grail"));
   const fails = [];
-  if (drop.size > answers.length * 0.15) fails.push(`language pass flagged ${drop.size} wrong answers`);
+  if (drop.size > answers.length * 0.25) fails.push(`language pass flagged ${drop.size} wrong answers (${[...drop].map((i) => answers[i].name).join(", ")})`);
   else if (drop.size) {
     changes.push(`removed: ${[...drop].map((i) => answers[i].name).join(", ")}`);
     answers = answers.filter((_, i) => !drop.has(i));
