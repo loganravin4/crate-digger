@@ -65,7 +65,11 @@ function packsFor(tpl, subject, facts) {
   return out.filter((p) => !tpl.packs || tpl.packs.includes(p));
 }
 
-const RELEASE = /\b(vol\.?|volume|best of|greatest hits|b-sides|oldies|tour|live|ep|album|mixtape|remix(es)?|collection|anthology|discography|songs)\b/i;
+// Hate and slurs never appear in a generated answer list (the reveal shows every answer). The
+// language pass is the second check; this one doesn't depend on a model.
+const OFFENSIVE = /\bhitler\b|\bnazi|\bnigg|\bfagg?ot|\bkike\b|\bchink\b|\bspic\b|\bretard/i;
+
+const RELEASE =/\b(vol\.?|volume|best of|greatest hits|b-sides|oldies|tour|live|ep|album|mixtape|remix(es)?|collection|anthology|discography|songs)\b/i;
 const FILLER = new Set(["lil", "little", "the", "dj", "mc", "young", "big", "mr", "ms", "miss", "of", "and", "a", "da", "tha", "song"]);
 const words = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !FILLER.has(w));
 const bigrams = (s) => new Set([...Array(Math.max(0, s.length - 1))].map((_, i) => s.slice(i, i + 2)));
@@ -103,12 +107,13 @@ async function build(tpl, subject, pack) {
     const name = display(s.title);
     if (!name) continue;
     const key = normalize(name);
-    if (!key || key === subjectKey) continue;
+    if (!key || key === subjectKey || OFFENSIVE.test(name)) continue;
     // Wikidata genre tags are generous (Bowie is tagged hip-hop); the short description has to agree.
     if (tpl.genreOnly && pack === "hiphop" && !/\brap|hip.?hop/i.test(s.description ?? "")) continue;
-    // A wrestler with one rap album is a valid answer, not a Radio Edit: rank misfits as if far less viewed.
+    // A wrestler with one rap album is a valid answer, not a Radio Edit: rank misfits as if far less
+    // viewed, and never above a quarter of the well-known bar, however famous (Andy Taylor, 626k views).
     const fits = !tpl.fits || !s.description || tpl.fits.test(s.description);
-    const score = fits ? s.views : Math.round(s.views / 20);
+    const score = fits ? s.views : Math.min(Math.round(s.views / 20), Math.round((tpl.known ?? KNOWN_VIEWS) / 4));
     const prev = byKey.get(key);
     if (!prev || score > prev.score) byKey.set(key, { name, title: s.title, views: s.views, score, fits });
   }

@@ -13,6 +13,21 @@ const plain = (suffix) => (c) => c.name.endsWith(suffix) && !/^(List|Lists) of|b
 
 export const TEMPLATES = [
   {
+    id: "produced-by",
+    minSize: 40,
+    async subjects() {
+      return (await subcategories("Song recordings by producer")).flatMap((c) => {
+        const m = c.name.match(/^Song recordings produced by (.+)$/);
+        return m ? [{ key: c.name, name: strip(m[1]), article: m[1], size: c.size }] : [];
+      });
+    },
+    fits: SONG,
+    known: 4000,
+    text: (s) => `Name a song produced by ${s.name}`,
+    rule: "Credited as producer",
+    answers: (s) => categoryArticles(s.key),
+  },
+  {
     id: "songs-by",
     rule: "Songs they released or performed",
     minSize: 40,
