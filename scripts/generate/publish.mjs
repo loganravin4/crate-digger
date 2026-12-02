@@ -17,7 +17,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { neon } from "@neondatabase/serverless";
 
-const { values: opt } = parseArgs({ options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" } } });
+const { values: opt } = parseArgs({
+  options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, "allow-unpolished": { type: "boolean" } },
+});
 const DRY = opt["dry-run"];
 const DAYS = Number(opt.days);
 const ROUNDS = 7;
@@ -77,7 +79,8 @@ for (const pack of PACKS) {
   const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []);
   const generated = new Map(read(path.join(outDir, `${pack}.json`)).map((p) => [p.id, p]));
   for (const p of read(path.join(outDir, `${pack}.polished.json`))) generated.set(p.id, p);
-  local.push(...[...generated.values()].filter((p) => !p.fails?.length).map((p) => row(p, pack, "generated")));
+  // Generated prompts publish only once the language pass has checked them; the rest wait for a later run.
+  local.push(...[...generated.values()].filter((p) => !p.fails?.length && (p.polished || opt["allow-unpolished"])).map((p) => row(p, pack, "generated")));
   rejected.push(...[...generated.values()].filter((p) => p.fails?.length).map((p) => ({ id: p.id, reason: p.fails.join("; ") })));
 }
 

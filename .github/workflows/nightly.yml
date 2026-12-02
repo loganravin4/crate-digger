@@ -44,13 +44,16 @@ jobs:
           key: generate-cache-${{ github.run_id }}
           restore-keys: generate-cache-
 
+      # Each step has its own limit, so a stuck one can't use up the job and skip publishing.
       - name: Generate prompts
         continue-on-error: true
+        timeout-minutes: 90
         run: node scripts/generate/generate.mjs --per 3
 
       - name: Language pass
         continue-on-error: true
-        run: node scripts/generate/polish.mjs
+        timeout-minutes: 60
+        run: node scripts/generate/polish.mjs --minutes 45
 
       - name: Publish and schedule
         run: node scripts/generate/publish.mjs

@@ -6,7 +6,7 @@
 //
 //   CRATE_LLM=mock node scripts/generate/polish.mjs          dry run, no network
 //   node --env-file=.env.local scripts/generate/polish.mjs   real run (GEMINI_API_KEY in .env.local)
-//   ... --pack hiphop --limit 3
+//   ... --pack hiphop --limit 3 --minutes 45
 //
 // Reads scripts/generate/out/<pack>.json, writes out/<pack>.polished.json, out/polish-review.md,
 // and refreshes public/lab/<pack>.json for the local /lab page.
@@ -15,11 +15,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { complete, providerName, usedFallback } from "./lib/llm.mjs";
+import { complete, providerName, QuotaError, usedFallback } from "./lib/llm.mjs";
 import { normalize } from "./lib/wiki.mjs";
 import { gate } from "./tier.mjs";
 
-const { values: opt } = parseArgs({ options: { pack: { type: "string" }, limit: { type: "string" } } });
+const { values: opt } = parseArgs({ options: { pack: { type: "string" }, limit: { type: "string" }, minutes: { type: "string", default: "45" } } });
+// The nightly job has to leave time to publish: past this, unfinished prompts wait for the next night.
+const deadline = Date.now() + Number(opt.minutes) * 60_000;
 const outDir = path.join(import.meta.dirname, "out");
 const cacheDir = path.join(import.meta.dirname, ".cache/llm");
 const labDir = path.resolve(import.meta.dirname, "../../public/lab");
@@ -186,6 +188,19 @@ function apply(p, r) {
 const packs = ["general", "hiphop", "pop"].filter((p) => !opt.pack || p === opt.pack);
 const review = [`# Language pass (${providerName()})`, ""];
 let calls = 0;
+let stop = "";
+
+/** Saved after every prompt, so a timeout or a used-up quota keeps the work already done. */
+function save(pack, done) {
+  fs.writeFileSync(path.join(outDir, `${pack}.polished.json`), JSON.stringify(done, null, 1) + "\n");
+  const playable = done.filter((p) => !p.fails.length).map(({ id, text, rule, answers }) => ({ id, text, ...(rule ? { rule } : {}), answers }));
+  if (playable.length) {
+    fs.mkdirSync(labDir, { recursive: true });
+    fs.writeFileSync(path.join(labDir, `${pack}.json`), JSON.stringify(playable) + "\n");
+  }
+  fs.writeFileSync(path.join(outDir, "polish-review.md"), review.join("\n"));
+}
+
 for (const pack of packs) {
   const file = path.join(outDir, `${pack}.json`);
   if (!fs.existsSync(file)) continue;
@@ -194,11 +209,14 @@ for (const pack of packs) {
   const done = [];
   review.push(`## ${pack}`, "");
   for (const p of todo) {
+    if (!stop && Date.now() > deadline) stop = `out of time (${opt.minutes} minutes)`;
+    if (stop) break;
     const user = request(p);
     const key = crypto.createHash("sha1").update(`${providerName()}\n${SYSTEM}\n${user}`).digest("hex");
     const cached = path.join(cacheDir, `${key}.json`);
     let reply;
-    process.stderr.write(`${p.id}…`);
+    // A full line first: CI logs only show finished lines, so a stuck call still says which prompt it was on.
+    console.error(`${p.id}…`);
     try {
       if (process.env.CRATE_LLM !== "mock" && fs.existsSync(cached)) reply = JSON.parse(fs.readFileSync(cached, "utf8"));
       else {
@@ -209,23 +227,21 @@ for (const pack of packs) {
         if (process.env.CRATE_LLM !== "mock") fs.writeFileSync(cached, JSON.stringify(reply));
       }
     } catch (e) {
-      console.error(` ✗ ${e.message}`);
+      console.error(`  ✗ ${e.message}`);
+      if (e instanceof QuotaError) stop = e.message;
       review.push(`### ✗ ${p.text}`, `Call failed: ${e.message}`, "");
       continue;
     }
     const { prompt, changes } = apply(p, reply);
     done.push(prompt);
-    console.error(` ${prompt.fails.length ? "✗ " + prompt.fails.join(", ") : "✓"} (${changes.length} changes)`);
+    console.error(`  ${prompt.fails.length ? "✗ " + prompt.fails.join(", ") : "✓"} (${changes.length} changes)`);
     review.push(`### ${prompt.fails.length ? "✗" : "✓"} ${prompt.text}${prompt.rule ? ` — ${prompt.rule}` : ""}`);
     if (prompt.fails.length) review.push(`**Rejected:** ${prompt.fails.join("; ")}`);
     review.push(...changes.map((c) => `- ${c}`), "");
+    save(pack, done);
   }
-  fs.writeFileSync(path.join(outDir, `${pack}.polished.json`), JSON.stringify(done, null, 1) + "\n");
-  const playable = done.filter((p) => !p.fails.length).map(({ id, text, rule, answers }) => ({ id, text, ...(rule ? { rule } : {}), answers }));
-  if (playable.length) {
-    fs.mkdirSync(labDir, { recursive: true });
-    fs.writeFileSync(path.join(labDir, `${pack}.json`), JSON.stringify(playable) + "\n");
-  }
+  save(pack, done);
 }
+if (stop) review.push(`Stopped early: ${stop}. The rest wait for the next run.`);
 fs.writeFileSync(path.join(outDir, "polish-review.md"), review.join("\n"));
-console.error(`\nDone. ${calls} model calls. See scripts/generate/out/polish-review.md`);
+console.error(`\nDone. ${calls} model calls.${stop ? ` Stopped early: ${stop}.` : ""} See scripts/generate/out/polish-review.md`);

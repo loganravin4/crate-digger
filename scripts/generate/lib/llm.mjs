@@ -14,6 +14,11 @@ const GAP_MS = Number(process.env.CRATE_LLM_GAP_MS ?? (PROVIDER === "gemini" ? 7
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let last = 0;
 let fellBack = false;
+let stuck = false;
+const MAX_WAIT_S = 120;
+
+/** The provider won't take more requests for now. Retrying the next prompt won't help. */
+export class QuotaError extends Error {}
 
 /** Whether the last call was answered by the fallback model. */
 export const usedFallback = () => fellBack;
@@ -49,8 +54,9 @@ function textOf(data) {
 async function gemini(system, user, schema) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
-  let model = GEMINI_MODEL;
-  fellBack = false;
+  // Once the main model has been busy this run, go straight to the fallback rather than wait on it again.
+  let model = stuck ? GEMINI_FALLBACK : GEMINI_MODEL;
+  fellBack = stuck;
   for (let attempt = 0; attempt < 6; attempt++) {
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
@@ -70,14 +76,17 @@ async function gemini(system, user, schema) {
     if (res.status === 503 && attempt >= 1 && GEMINI_FALLBACK && model !== GEMINI_FALLBACK) {
       model = GEMINI_FALLBACK;
       fellBack = true;
-      process.stderr.write(` [${GEMINI_MODEL} busy, using ${model}]`);
+      stuck = true;
+      process.stderr.write(` [${GEMINI_MODEL} busy, using ${model} for the rest of the run]`);
       continue;
     }
     const retry = Number(res.headers.get("retry-after")) || 30 * (attempt + 1);
+    // A long wait means a used-up quota (often daily), not a blip: stop rather than sleep through the job.
+    if (retry > MAX_WAIT_S) throw new QuotaError(`Gemini ${res.status}, asked to wait ${retry}s: ${body.slice(0, 200)}`);
     process.stderr.write(` [gemini ${res.status} ${retry}s]`);
     await sleep(retry * 1000);
   }
-  throw new Error("Gemini kept refusing");
+  throw new QuotaError("Gemini kept refusing");
 }
 
 let anthropic;
