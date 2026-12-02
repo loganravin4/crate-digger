@@ -25,6 +25,17 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
   const [noGl, setNoGl] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
   const stepRefs = useRef<(HTMLElement | null)[]>([]);
+  const leaveTimer = useRef(0);
+
+  // Next keeps this page alive, hidden, while a game is open. When it hides, drop the handoff
+  // color, so coming back through "Crate" or Back shows the shop instead of a solid field.
+  useEffect(
+    () => () => {
+      window.clearTimeout(leaveTimer.current);
+      setLeaving(null);
+    },
+    [],
+  );
 
   const pick = (i: number) => {
     const p = packs[i];
@@ -36,7 +47,7 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
       // Storage blocked: the transition just won't carry over.
     }
     sceneRef.current?.pickPack(i, () => router.push(`/play/${p.id}`));
-    window.setTimeout(() => router.push(`/play/${p.id}`), 1600);
+    leaveTimer.current = window.setTimeout(() => router.push(`/play/${p.id}`), 1600);
   };
 
   // Wide screens put the display in the right half beside the headline; phones keep it centered below it.
