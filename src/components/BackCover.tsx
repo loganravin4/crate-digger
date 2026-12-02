@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { PackMeta } from "@/data/packs";
 import type { Prompt } from "@/data/types";
 import { normalize } from "@/lib/match";
+import { hasReported, reportPrompt } from "@/lib/report";
 import { bandFor, MAX_TOTAL, tierOf } from "@/lib/score";
 import { shareCard, shareText } from "@/lib/share";
 import type { Pick, Stats } from "@/lib/storage";
@@ -152,7 +153,7 @@ export function BackCover({
         </dl>
       )}
 
-      <CrateReview picks={picks} prompts={prompts} />
+      <CrateReview picks={picks} prompts={prompts} reportable={!practice} />
 
       <p className="mt-10 text-sm leading-relaxed text-paper-mute">
         Tiers come from recent Wikipedia pageviews for each answer, read in context and hand-checked, with one holy grail
@@ -230,7 +231,7 @@ function DigLog({ picks }: { picks: Pick[] }) {
  * Every answer we had, one track at a time: pick a track, search its crate, and scroll
  * the full list deepest first. Your answer is marked where it sits.
  */
-function CrateReview({ picks, prompts }: { picks: Pick[]; prompts: Prompt[] }) {
+function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: Prompt[]; reportable: boolean }) {
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState("");
   const pick = picks[active];
@@ -284,7 +285,10 @@ function CrateReview({ picks, prompts }: { picks: Pick[]; prompts: Prompt[] }) {
       </div>
 
       <div id="crate-panel" role="tabpanel" aria-labelledby={`tab-${active}`} className="border border-t-0 border-ink-3 p-4">
-        <p className="text-sm text-paper-mute">{prompt.text}</p>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="text-sm text-paper-mute">{prompt.text}</p>
+          {reportable && <ReportButton key={prompt.id} promptId={prompt.id} />}
+        </div>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-3">
           <span className="display-wide break-words text-lg text-paper">
             {pick.matched ?? (pick.input ? `“${pick.input}”` : "Passed")}
@@ -332,5 +336,24 @@ function CrateReview({ picks, prompts }: { picks: Pick[]; prompts: Prompt[] }) {
         </ul>
       </div>
     </section>
+  );
+}
+
+/** Flags a broken prompt. Enough reports pull it from upcoming deals. */
+function ReportButton({ promptId }: { promptId: string }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">(() => (hasReported(promptId) ? "sent" : "idle"));
+  if (state === "sent") return <span className="smallprint text-paper-mute">Reported. Thanks.</span>;
+  return (
+    <button
+      type="button"
+      disabled={state === "sending"}
+      onClick={async () => {
+        setState("sending");
+        setState((await reportPrompt(promptId)) ? "sent" : "failed");
+      }}
+      className="smallprint min-h-11 text-paper-mute underline decoration-ink-3 underline-offset-4 hover:text-paper disabled:opacity-60"
+    >
+      {state === "failed" ? "Couldn’t send. Try again" : state === "sending" ? "Sending…" : "Report this prompt"}
+    </button>
   );
 }
