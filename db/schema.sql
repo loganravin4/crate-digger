@@ -43,3 +43,16 @@ create table if not exists reports (
   created_at timestamptz not null default now(),
   primary key (prompt_id, device)
 );
+
+-- One row per round played on the daily set: the answer the player landed (null for a pass or a
+-- timeout) and the guesses that weren't in the list. Find rates re-tier answers; common misses
+-- point at answers the list is missing. Keyed by device and day, so a replay can't count twice.
+create table if not exists guesses (
+  prompt_id text not null references prompts (id) on delete cascade,
+  device text not null check (length(device) between 8 and 64),
+  day date not null,
+  matched text,
+  misses text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  primary key (prompt_id, device, day)
+);

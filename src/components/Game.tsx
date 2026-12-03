@@ -6,6 +6,7 @@ import type { PackMeta } from "@/data/packs";
 import type { Answer, Prompt } from "@/data/types";
 import { dailyPrompts, issueNumber, localDateKey, practicePrompts } from "@/lib/daily";
 import { fetchDeal } from "@/lib/deals";
+import { logRound } from "@/lib/guesses";
 import { matchDetailed } from "@/lib/match";
 import { loadTail, withTail } from "@/lib/tails";
 import { pointsFor, ROUNDS, SECONDS, tierOf } from "@/lib/score";
@@ -150,6 +151,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       const next = [...picks, pick];
       setPicks(next);
       persist(next, false);
+      if (!practice) logRound(pick, dateKey);
       setSuggestion(null);
       setNotice(null);
       setPhase("dropping");
@@ -160,7 +162,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
         },
       });
     },
-    [current, picks, persist, tries],
+    [current, picks, persist, tries, practice, dateKey],
   );
 
   const reject = useCallback((raw: string) => {

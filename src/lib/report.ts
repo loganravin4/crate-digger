@@ -1,11 +1,12 @@
 /**
- * "Report this prompt": one per device, sent to /api/report. A random device id is the only
- * thing stored; it never leaves this site and isn't tied to anything else.
+ * "Report this prompt": one per device, sent to /api/report. A random device id (shared with the
+ * guess log) is the only thing stored about the player; it never leaves this site and isn't tied
+ * to anything else.
  */
 const DEVICE = "crate-digger:device";
 const REPORTED = "crate-digger:reported";
 
-function deviceId(): string {
+export function deviceId(): string {
   try {
     let id = localStorage.getItem(DEVICE);
     if (!id) {

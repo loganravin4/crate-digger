@@ -58,6 +58,10 @@ jobs:
       - name: Publish and schedule
         run: node scripts/generate/publish.mjs
 
+      - name: Guess report
+        continue-on-error: true
+        run: node scripts/generate/guesses.mjs
+
       - name: Summary
         if: always()
         run: |
@@ -66,4 +70,6 @@ jobs:
             sed -n '/^## /p' scripts/generate/out/review.md 2>/dev/null || echo "No generator output"
             echo "## Language pass"
             grep -E '^### ' scripts/generate/out/polish-review.md 2>/dev/null || echo "No language pass output"
+            echo "## Player misses"
+            grep -B6 '^Missed by' scripts/generate/out/guesses.md 2>/dev/null | grep -E '^(## |Missed by)' || echo "None yet"
           } >> "$GITHUB_STEP_SUMMARY"
