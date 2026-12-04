@@ -28,6 +28,9 @@ create table if not exists deals (
 
 create index if not exists prompts_pack_status_idx on prompts (pack, status);
 
+-- When a prompt was retired by player reports, so /api/report can cap automatic retirements per day.
+alter table prompts add column if not exists retired_at timestamptz;
+
 -- Generated prompts that failed a gate. The nightly generator skips these subjects.
 create table if not exists rejects (
   id text primary key,

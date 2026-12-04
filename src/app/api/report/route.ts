@@ -3,6 +3,8 @@ import { type NextRequest } from "next/server";
 
 /** Reports from this many devices retire a prompt; the next publish swaps it out of upcoming deals. */
 const PULL_AT = 3;
+/** Curated prompts are never retired automatically. Device ids are free to forge, so automatic retirement stops after this many in a day; later reports still count for review. */
+const MAX_PULLS_PER_DAY = 5;
 
 // POST /api/report { promptId, device }. Only prompts that have been dealt can be reported,
 // and each device counts once per prompt.
@@ -27,8 +29,9 @@ export async function POST(req: NextRequest) {
   if (!found?.n) return Response.json({ ok: false }, { status: 404 });
 
   await sql`
-    update prompts set status = 'retired'
-    where id = ${promptId} and status <> 'retired'
-      and (select count(*) from reports where prompt_id = ${promptId}) >= ${PULL_AT}`;
+    update prompts set status = 'retired', retired_at = now()
+    where id = ${promptId} and status <> 'retired' and source <> 'curated'
+      and (select count(*) from reports where prompt_id = ${promptId}) >= ${PULL_AT}
+      and (select count(*) from prompts where retired_at > now() - interval '1 day') < ${MAX_PULLS_PER_DAY}`;
   return Response.json({ ok: true });
 }

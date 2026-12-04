@@ -36,9 +36,12 @@ export async function POST(req: NextRequest) {
   const sql = neon(process.env.DATABASE_URL);
   const [row] = await sql`
     with prompt as (
-      select id from prompts
-      where id = ${promptId}
-        and (${matched}::text is null or answers @> jsonb_build_array(jsonb_build_object('name', ${matched}::text)))
+      select p.id from prompts p
+      where p.id = ${promptId}
+        -- Only prompts whose answers are already public (curated, or dealt up to tomorrow), so this
+        -- can't be used to test answers against queued prompts.
+        and (p.source = 'curated' or exists (select 1 from deals d where p.id = any (d.prompt_ids) and d.date <= (now() at time zone 'utc')::date + 1))
+        and (${matched}::text is null or p.answers @> jsonb_build_array(jsonb_build_object('name', ${matched}::text)))
     ), added as (
       insert into guesses (prompt_id, device, day, matched, misses)
       select id, ${device}, ${day}::date, ${matched}, ${misses}::text[] from prompt
