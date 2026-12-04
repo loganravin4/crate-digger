@@ -46,25 +46,25 @@ jobs:
       - name: Generate prompts
         continue-on-error: true
         timeout-minutes: 90
-        run: node scripts/generate/generate.mjs --per 3
+        run: node scripts/generate/generate.mts --per 3
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Language pass
         continue-on-error: true
         timeout-minutes: 60
-        run: node scripts/generate/polish.mjs --minutes 45
+        run: node scripts/generate/polish.mts --minutes 45
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
       - name: Publish and schedule
-        run: node scripts/generate/publish.mjs
+        run: node scripts/generate/publish.mts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Guess report
         continue-on-error: true
-        run: node scripts/generate/guesses.mjs
+        run: node scripts/generate/guesses.mts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 

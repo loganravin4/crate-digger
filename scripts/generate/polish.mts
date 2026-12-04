@@ -4,8 +4,8 @@
 // obvious ones, add aliases, choose the Holy Grail from our candidates, and write quips.
 // It can't invent answers or change tiers beyond that.
 //
-//   CRATE_LLM=mock node scripts/generate/polish.mjs          dry run, no network
-//   node --env-file=.env.local scripts/generate/polish.mjs   real run (GEMINI_API_KEY in .env.local)
+//   CRATE_LLM=mock node scripts/generate/polish.mts          dry run, no network
+//   node --env-file=.env.local scripts/generate/polish.mts   real run (GEMINI_API_KEY in .env.local)
 //   ... --pack hiphop --limit 3 --minutes 45
 //
 // Reads scripts/generate/out/<pack>.json, writes out/<pack>.polished.json, out/polish-review.md,
@@ -15,9 +15,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { complete, providerName, QuotaError, usedFallback } from "./lib/llm.mjs";
-import { normalize } from "./lib/wiki.mjs";
-import { gate } from "./tier.mjs";
+import { complete, providerName, QuotaError, usedFallback } from "./lib/llm.mts";
+import { normalize } from "./lib/wiki.mts";
+import { gate } from "./tier.mts";
+import { PACK_IDS, type GenAnswer, type GenPrompt, type Pack, type TierId } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({ options: { pack: { type: "string" }, limit: { type: "string" }, minutes: { type: "string", default: "45" } } });
 // The nightly job has to leave time to publish: past this, unfinished prompts wait for the next night.
@@ -42,6 +43,19 @@ Return JSON only, following the schema. Use American English.
 - aliases: for answers in the top section only, up to 3 other ways players commonly type them (stage-name shorthand, a well-known nickname, a title without its parenthetical). Not misspellings; typos are handled separately. Skip answers that need none.
 - grail: the most satisfying Holy Grail from the candidates: correct, obscure, but something a real fan could know. Copied exactly.
 - quips: one line each for the grail and up to 3 of the top answers, at most 110 characters, in the dry voice of a record-shop clerk. Only facts you are certain are true. No exclamation marks. Leave a name out rather than guess.`;
+
+/** What the schema below asks for. Model output is checked field by field in apply(), never trusted as-is. */
+type Reply = {
+  ok: boolean;
+  reason: string;
+  text: string;
+  rule: string;
+  wrong: string[];
+  promote: string[];
+  aliases: { name: string; add: string[] }[];
+  grail: string;
+  quips: { name: string; quip: string }[];
+};
 
 const SCHEMA = {
   type: "object",
@@ -78,8 +92,8 @@ const SCHEMA = {
   },
 };
 
-function request(p) {
-  const line = (a, i) => `${i + 1}. ${a.name} [${a.tier}]${a.aliases?.length ? ` (also: ${a.aliases.join(", ")})` : ""}`;
+function request(p: GenPrompt): string {
+  const line = (a: GenAnswer, i: number) => `${i + 1}. ${a.name} [${a.tier}]${a.aliases?.length ? ` (also: ${a.aliases.join(", ")})` : ""}`;
   return [
     `Draft prompt: ${p.text}${p.rule ? ` (rule: ${p.rule})` : ""}`,
     `Template: ${p.template}; subject: ${p.subject}; ${p.answers.length} answers in total.`,
@@ -95,14 +109,14 @@ function request(p) {
 }
 
 /** A canned reply for CRATE_LLM=mock, shaped to hit every branch of apply(). */
-function mockFor(p) {
+function mockFor(p: GenPrompt): () => Reply {
   return () => ({
     ok: true,
     reason: "",
     text: p.text,
     rule: p.rule ?? "",
-    wrong: [p.answers.at(-1).name, "Not On The List"],
-    promote: [p.answers[10]?.name].filter(Boolean),
+    wrong: [p.answers.at(-1)!.name, "Not On The List"],
+    promote: [p.answers[10]?.name].filter((n): n is string => !!n),
     aliases: [{ name: p.answers[0].name, add: ["Mock Alias", p.answers[1]?.name ?? ""] }],
     grail: p.grailCandidates.at(-1) ?? "",
     quips: [{ name: p.answers[0].name, quip: "Mock quip, for testing the merge." }],
@@ -110,28 +124,28 @@ function mockFor(p) {
 }
 
 /** Promoted answers get typo help again: tail answers only match exactly. */
-const untail = (a) => {
+const untail = (a: GenAnswer): GenAnswer => {
   delete a.tail;
   return a;
 };
-const baseTier = (i, n) => (i >= Math.round(n * 0.8) ? "white-label" : "b-side");
+const baseTier = (i: number, n: number): TierId => (i >= Math.round(n * 0.8) ? "white-label" : "b-side");
 
 // Wikipedia text reaches the model, so model text that looks like a link or handle never publishes.
 const LINKISH = /https?:|www\.|@|\b[a-z0-9-]+\.(com|net|org|io|co|ly|gg|xyz|app|dev)\b/i;
 
 /** Applies a validated reply. Returns the new prompt and a list of what changed, for review. */
-function apply(p, r) {
-  const changes = [];
+function apply(p: GenPrompt, r: Partial<Reply>): { prompt: GenPrompt; changes: string[] } {
+  const changes: string[] = [];
   const index = new Map(p.answers.map((a, i) => [normalize(a.name), i]));
-  const find = (name) => index.get(normalize(name ?? ""));
-  let answers = p.answers.map((a) => ({ ...a, aliases: a.aliases ? [...a.aliases] : undefined }));
+  const find = (name: string | undefined) => index.get(normalize(name ?? ""));
+  let answers: GenAnswer[] = p.answers.map((a) => ({ ...a, aliases: a.aliases ? [...a.aliases] : undefined }));
 
   if (r.text && /^Name (a|an|any|the|one)\b/i.test(r.text) && r.text.length <= 80 && r.text !== p.text) changes.push(`text: "${p.text}" → "${r.text}"`);
   const text = r.text && /^Name (a|an|any|the|one)\b/i.test(r.text) && r.text.length <= 80 ? r.text.replace(/\.$/, "") : p.text;
   const rule = typeof r.rule === "string" && r.rule.length <= 60 && !LINKISH.test(r.rule) ? r.rule.trim() : p.rule ?? "";
 
   // Grail: only one of our own candidates.
-  const grail = p.grailCandidates.find((c) => normalize(c) === normalize(r.grail));
+  const grail = p.grailCandidates.find((c) => normalize(c) === normalize(r.grail ?? ""));
   if (grail) {
     const was = answers.findIndex((a) => a.tier === "holy-grail");
     const now = find(grail);
@@ -172,8 +186,8 @@ function apply(p, r) {
   }
 
   // Removals last, so indexes above stay valid. A long removal list means the model misread the prompt.
-  const drop = new Set((r.wrong ?? []).map(find).filter((i) => i !== undefined && answers[i].tier !== "holy-grail"));
-  const fails = [];
+  const drop = new Set((r.wrong ?? []).map(find).filter((i): i is number => i !== undefined && answers[i].tier !== "holy-grail"));
+  const fails: string[] = [];
   if (drop.size > answers.length * 0.25) fails.push(`language pass flagged ${drop.size} wrong answers (${[...drop].map((i) => answers[i].name).join(", ")})`);
   else if (drop.size) {
     changes.push(`removed: ${[...drop].map((i) => answers[i].name).join(", ")}`);
@@ -181,20 +195,20 @@ function apply(p, r) {
   }
   for (const a of answers) if (!a.aliases?.length) delete a.aliases;
 
-  const out = { ...p, text, ...(rule ? { rule } : { rule: undefined }), answers, polished: true };
+  const out: GenPrompt = { ...p, text, ...(rule ? { rule } : { rule: undefined }), answers, polished: true };
   if (!rule) delete out.rule;
   if (!r.ok) fails.push(`language pass: ${r.reason || "unfit"}`);
   out.fails = [...gate(out), ...fails];
   return { prompt: out, changes };
 }
 
-const packs = ["general", "hiphop", "pop"].filter((p) => !opt.pack || p === opt.pack);
+const packs = PACK_IDS.filter((p) => !opt.pack || p === opt.pack);
 const review = [`# Language pass (${providerName()})`, ""];
 let calls = 0;
 let stop = "";
 
 /** Saved after every prompt, so a timeout or a used-up quota keeps the work already done. */
-function save(pack, done) {
+function save(pack: Pack, done: GenPrompt[]) {
   fs.writeFileSync(path.join(outDir, `${pack}.polished.json`), JSON.stringify(done, null, 1) + "\n");
   const playable = done.filter((p) => !p.fails.length).map(({ id, text, rule, answers }) => ({ id, text, ...(rule ? { rule } : {}), answers }));
   if (playable.length) {
@@ -207,9 +221,9 @@ function save(pack, done) {
 for (const pack of packs) {
   const file = path.join(outDir, `${pack}.json`);
   if (!fs.existsSync(file)) continue;
-  const list = JSON.parse(fs.readFileSync(file, "utf8"));
+  const list = JSON.parse(fs.readFileSync(file, "utf8")) as GenPrompt[];
   const todo = list.filter((p) => !p.fails.length).slice(0, opt.limit ? Number(opt.limit) : undefined);
-  const done = [];
+  const done: GenPrompt[] = [];
   review.push(`## ${pack}`, "");
   for (const p of todo) {
     if (!stop && Date.now() > deadline) stop = `out of time (${opt.minutes} minutes)`;
@@ -217,22 +231,23 @@ for (const pack of packs) {
     const user = request(p);
     const key = crypto.createHash("sha1").update(`${providerName()}\n${SYSTEM}\n${user}`).digest("hex");
     const cached = path.join(cacheDir, `${key}.json`);
-    let reply;
+    let reply: Partial<Reply>;
     // A full line first: CI logs only show finished lines, so a stuck call still says which prompt it was on.
     console.error(`${p.id}…`);
     try {
       if (process.env.CRATE_LLM !== "mock" && fs.existsSync(cached)) reply = JSON.parse(fs.readFileSync(cached, "utf8"));
       else {
-        reply = await complete({ system: SYSTEM, user, schema: SCHEMA, mock: mockFor(p) });
+        reply = (await complete({ system: SYSTEM, user, schema: SCHEMA, mock: mockFor(p) })) as Partial<Reply>;
         // The lighter model states guesses as facts; its quips don't publish unreviewed.
         if (usedFallback()) reply.quips = [];
         calls++;
         if (process.env.CRATE_LLM !== "mock") fs.writeFileSync(cached, JSON.stringify(reply));
       }
     } catch (e) {
-      console.error(`  ✗ ${e.message}`);
-      if (e instanceof QuotaError) stop = e.message;
-      review.push(`### ✗ ${p.text}`, `Call failed: ${e.message}`, "");
+      const message = (e as Error).message;
+      console.error(`  ✗ ${message}`);
+      if (e instanceof QuotaError) stop = message;
+      review.push(`### ✗ ${p.text}`, `Call failed: ${message}`, "");
       continue;
     }
     const { prompt, changes } = apply(p, reply);

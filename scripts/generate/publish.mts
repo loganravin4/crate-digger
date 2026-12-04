@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Phase 3 publisher: uploads prompts to Neon and keeps 30 days of deals queued per pack.
 //
-//   node --env-file=.env.local scripts/generate/publish.mjs            publish and schedule
-//   node --env-file=.env.local scripts/generate/publish.mjs --dry-run  print the plan, write nothing
+//   node --env-file=.env.local scripts/generate/publish.mts            publish and schedule
+//   node --env-file=.env.local scripts/generate/publish.mts --dry-run  print the plan, write nothing
 //
 // Needs DATABASE_URL (Neon's connection string). Without it, --dry-run plans against an empty
 // database. Every run applies db/schema.sql first; its statements are safe to repeat.
@@ -16,15 +16,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { neon } from "@neondatabase/serverless";
+import { day, lockedIds, lockedThrough, schedule, type Deal, type Dealable } from "./lib/schedule.mts";
+import { PACK_IDS, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({
   options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, "allow-unpolished": { type: "boolean" } },
 });
 const DRY = opt["dry-run"];
 const DAYS = Number(opt.days);
-const ROUNDS = 7;
-const PACKS = ["general", "hiphop", "pop"];
-const PER_TEMPLATE = 2; // a day never has more than two prompts of one generated shape
+const PACKS = PACK_IDS;
 
 const root = path.resolve(import.meta.dirname, "../..");
 const outDir = path.join(import.meta.dirname, "out");
@@ -34,9 +34,8 @@ if (!DRY && !process.env.DATABASE_URL) {
 }
 const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
 
-const day = (offset, base = new Date()) => new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + offset)).toISOString().slice(0, 10);
 const TODAY = day(0);
-const LOCKED_THROUGH = day(1);
+const LOCKED_THROUGH = lockedThrough();
 
 if (sql && !DRY) {
   // The HTTP driver sends one statement per query.
@@ -59,14 +58,18 @@ if (sql && !DRY) {
 }
 
 // The game's Answer shape only; review fields (views, misfit) stay local.
-const clean = (a) => ({
+type Answer = Pick<GenAnswer, "name" | "aliases" | "tier" | "quip" | "tail">;
+/** A curated prompt as stored in src/data/packs/<pack>.json. */
+type CuratedPrompt = { id: string; text: string; rule?: string; answers: Answer[]; template?: undefined; subject?: undefined };
+
+const clean = (a: Answer) => ({
   name: a.name,
   ...(a.aliases?.length ? { aliases: a.aliases } : {}),
   tier: a.tier,
   ...(a.quip ? { quip: a.quip } : {}),
   ...(a.tail ? { tail: true } : {}),
 });
-const row = (p, pack, source) => ({
+const row = (p: CuratedPrompt | GenPrompt, pack: Pack, source: "curated" | "generated") => ({
   id: p.id,
   pack,
   source,
@@ -77,13 +80,13 @@ const row = (p, pack, source) => ({
   answers: p.answers.map(clean),
 });
 
-const local = [];
-const rejected = [];
+const local: (ReturnType<typeof row> & { status?: string })[] = [];
+const rejected: { id: string; reason: string }[] = [];
 for (const pack of PACKS) {
-  const curated = JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${pack}.json`), "utf8")).prompts;
+  const curated = JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${pack}.json`), "utf8")).prompts as CuratedPrompt[];
   local.push(...curated.map((p) => row(p, pack, "curated")));
   // A prompt's polished version replaces its raw one, so a partial language pass still publishes everything.
-  const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []);
+  const read = (f: string): GenPrompt[] => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []);
   const generated = new Map(read(path.join(outDir, `${pack}.json`)).map((p) => [p.id, p]));
   for (const p of read(path.join(outDir, `${pack}.polished.json`))) generated.set(p.id, p);
   // Generated prompts publish only once the language pass has checked them; the rest wait for a later run.
@@ -91,8 +94,8 @@ for (const pack of PACKS) {
   rejected.push(...[...generated.values()].filter((p) => p.fails?.length).map((p) => ({ id: p.id, reason: p.fails.join("; ") })));
 }
 
-const deals = sql && !DRY ? await sql`select pack, to_char(date, 'YYYY-MM-DD') as date, prompt_ids from deals where date >= ${day(-365)}::date order by date` : [];
-const locked = new Set(deals.filter((d) => d.date <= LOCKED_THROUGH).flatMap((d) => d.prompt_ids));
+const deals = (sql && !DRY ? await sql`select pack, to_char(date, 'YYYY-MM-DD') as date, prompt_ids from deals where date >= ${day(-365)}::date order by date` : []) as Deal[];
+const locked = lockedIds(deals);
 const upload = local.filter((p) => !locked.has(p.id));
 
 if (sql && !DRY) {
@@ -120,61 +123,19 @@ if (sql && !DRY && rejected.length) {
 console.error(`Prompts: ${local.length} local, ${upload.length} ${DRY ? "would be uploaded" : "uploaded"} (${local.length - upload.length} locked in live deals), ${rejected.length} rejected.`);
 
 // The queue to deal from: everything in the database that isn't retired, plus this run's uploads.
-const remote = sql && !DRY ? await sql`select id, pack, template, subject, status from prompts` : [];
-const pool = new Map();
+const remote = (sql && !DRY ? await sql`select id, pack, template, subject, status from prompts` : []) as (Dealable & { status: string })[];
+const pool = new Map<string, Dealable>();
 for (const p of [...remote, ...local]) if (p.status !== "retired" && !pool.has(p.id)) pool.set(p.id, p);
 for (const p of remote) if (p.status === "retired") pool.delete(p.id);
 
-function hash(s) {
-  let h = 2166136261;
-  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return h >>> 0;
-}
-
-const created = [];
-for (const pack of PACKS) {
-  const lastUsed = new Map();
-  for (const d of deals) if (d.pack === pack) for (const id of d.prompt_ids) lastUsed.set(id, d.date);
-  const have = new Set(deals.filter((d) => d.pack === pack).map((d) => d.date));
-  const candidates = [...pool.values()].filter((p) => p.pack === pack);
-  if (candidates.length < ROUNDS) {
-    console.error(`  ${pack}: only ${candidates.length} prompts, skipping`);
-    continue;
-  }
-
-  // Days after the lock: fill any without a deal. Least recently used first, never used before all.
-  for (let i = 2; i <= DAYS; i++) {
-    const date = day(i);
-    if (have.has(date)) continue;
-    const order = candidates
-      .map((p) => ({ p, used: lastUsed.get(p.id) ?? "", tie: hash(`${p.id}:${date}`) }))
-      .sort((a, b) => (a.used < b.used ? -1 : a.used > b.used ? 1 : a.tie - b.tie));
-    const picked = [];
-    const shapes = new Map();
-    const subjects = new Set();
-    for (const { p } of order) {
-      if (picked.length === ROUNDS) break;
-      if (p.subject && subjects.has(p.subject)) continue;
-      if (p.template && (shapes.get(p.template) ?? 0) >= PER_TEMPLATE) continue;
-      picked.push(p);
-      if (p.subject) subjects.add(p.subject);
-      if (p.template) shapes.set(p.template, (shapes.get(p.template) ?? 0) + 1);
-    }
-    // Constraints can't always be met with a small pool; top up from the order rather than skip a day.
-    for (const { p } of order) if (picked.length < ROUNDS && !picked.includes(p)) picked.push(p);
-    for (const p of picked) lastUsed.set(p.id, date);
-    created.push({ pack, date, prompt_ids: picked.map((p) => p.id) });
-  }
-  const mine = created.filter((d) => d.pack === pack);
-  console.error(`  ${pack}: ${mine.length} new days from ${candidates.length} prompts`);
-}
+const created = schedule({ deals, pool: [...pool.values()], packs: PACKS, days: DAYS, log: (m) => console.error(m) });
 
 if (DRY) {
   const plan = path.join(outDir, "publish-plan.json");
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(plan, JSON.stringify(created, null, 1) + "\n");
   console.error(`\nDry run: nothing written. Plan in ${path.relative(root, plan)}. Today is ${TODAY} (UTC); ${LOCKED_THROUGH} and earlier are locked.`);
-} else {
+} else if (sql) {
   if (created.length) {
     await sql.query(
       `insert into deals (pack, date, prompt_ids)

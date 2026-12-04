@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What players typed, from the guesses table, as out/guesses.md:
-//   node --env-file=.env.local scripts/generate/guesses.mjs [--days 30] [--min 2]
+//   node --env-file=.env.local scripts/generate/guesses.mts [--days 30] [--min 2]
 //
 // Per prompt: rounds played, how many passed or timed out, the answers found most, and the misses
 // typed by at least --min devices. A common miss is usually a correct answer the list lacks (or an
@@ -37,9 +37,9 @@ const missed = await sql`
   group by prompt_id, miss having count(distinct device) >= ${min}::int
   order by n desc`;
 
-const by = (rows) => rows.reduce((m, r) => m.set(r.id, [...(m.get(r.id) ?? []), r]), new Map());
-const foundBy = by(found);
-const missedBy = by(missed);
+type Row = Record<string, string | number>; // query rows, shaped by the SQL above
+const foundBy = Map.groupBy(found as Row[], (r) => r.id);
+const missedBy = Map.groupBy(missed as Row[], (r) => r.id);
 
 const lines = [`# Guesses, last ${days} days`, "", `${prompts.length} prompts played, ${prompts.reduce((s, p) => s + p.rounds, 0)} rounds.`, ""];
 for (const p of prompts) {

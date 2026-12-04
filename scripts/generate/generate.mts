@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Phase 1 prompt generator: templates over Wikipedia categories, tiered by pageviews, gated.
 //
-//   node scripts/generate/generate.mjs [--per 4] [--pack hiphop] [--template songs-by]
+//   node scripts/generate/generate.mts [--per 4] [--pack hiphop] [--template songs-by]
 //
 // Writes scripts/generate/out/<pack>.json (game Prompt shape plus review fields) and out/review.md.
 // Responses are cached in scripts/generate/.cache for two weeks, so reruns are fast.
@@ -9,14 +9,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { stats } from "./lib/http.mjs";
-import { articleSignals, display, normalize, subjectFacts } from "./lib/wiki.mjs";
-import { TEMPLATES } from "./templates.mjs";
-import { assignTiers, gate, KNOWN_VIEWS } from "./tier.mjs";
+import { stats } from "./lib/http.mts";
+import { articleSignals, display, normalize, subjectFacts } from "./lib/wiki.mts";
+import { TEMPLATES } from "./templates.mts";
+import { assignTiers, gate, KNOWN_VIEWS } from "./tier.mts";
+import type { Facts } from "./lib/wiki.mts";
+import { PACK_IDS, type GenPrompt, type Pack, type Subject, type Template } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({ options: { per: { type: "string", default: "4" }, pack: { type: "string" }, template: { type: "string" } } });
 const PER = Number(opt.per);
-const PACKS = ["general", "hiphop", "pop"].filter((p) => !opt.pack || p === opt.pack);
+const PACKS = PACK_IDS.filter((p) => !opt.pack || p === opt.pack);
 const ALIASES_FOR = 60; // only the answers people actually type need alternate spellings
 const MAX_ALIASES = 5;
 
@@ -26,26 +28,26 @@ fs.mkdirSync(outDir, { recursive: true });
 
 // Hand-made prompts already cover these; don't generate them again.
 const curated = new Set(
-  ["general", "hiphop", "pop"].flatMap((id) => JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${id}.json`), "utf8")).prompts.map((p) => normalize(p.text))),
+  PACK_IDS.flatMap((id) => (JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${id}.json`), "utf8")).prompts as { text: string }[]).map((p) => normalize(p.text))),
 );
 
-const slug = (s) => normalize(s).slice(0, 40);
-const log = (...a) => console.error(...a);
+const slug = (s: string) => normalize(s).slice(0, 40);
+const log = (...a: unknown[]) => console.error(...a);
 
 // With a database, skip subjects already published or already rejected, so each night's run makes new prompts.
-const seen = new Set();
+const seen = new Set<string>();
 if (process.env.DATABASE_URL) {
   const { neon } = await import("@neondatabase/serverless");
   const sql = neon(process.env.DATABASE_URL);
-  for (const r of await sql`select id from prompts union select id from rejects`) seen.add(r.id);
+  for (const r of await sql`select id from prompts union select id from rejects`) seen.add(r.id as string);
   log(`${seen.size} prompts already published or rejected`);
 }
-const promptId = (pack, tpl, subject) => `${pack}-${tpl.id}-${slug(subject.name)}`;
+const promptId = (pack: Pack, tpl: Template, subject: Subject) => `${pack}-${tpl.id}-${slug(subject.name)}`;
 
-function seededPick(list, n, seed) {
+function seededPick<T>(list: T[], n: number, seed: string): T[] {
   const pool = [...list];
   let h = [...seed].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
-  const out = [];
+  const out: T[] = [];
   while (out.length < n && pool.length) {
     h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
     out.push(pool.splice(h % pool.length, 1)[0]);
@@ -54,14 +56,14 @@ function seededPick(list, n, seed) {
 }
 
 /** Which packs a subject belongs in. General takes anything widely covered; genre packs need the genre. */
-function packsFor(tpl, subject, facts) {
+function packsFor(tpl: Template, subject: Subject, facts: Map<string, Facts>): Pack[] {
   if (subject.packs) return subject.packs;
   if (tpl.packs?.length === 1) return tpl.packs;
   const f = facts.get(subject.article ?? subject.name);
   if (!f) return [];
-  const out = [];
+  const out: Pack[] = [];
   if (f.sitelinks >= 60) out.push("general");
-  for (const p of ["hiphop", "pop"]) if (f.packs.has(p) && f.sitelinks >= 25) out.push(p);
+  for (const p of ["hiphop", "pop"] as const) if (f.packs.has(p) && f.sitelinks >= 25) out.push(p);
   return out.filter((p) => !tpl.packs || tpl.packs.includes(p));
 }
 
@@ -71,9 +73,9 @@ const OFFENSIVE = /\bhitler\b|\bnazi|\bnigg|\bfagg?ot|\bkike\b|\bchink\b|\bspic\
 
 const RELEASE =/\b(vol\.?|volume|best of|greatest hits|b-sides|oldies|tour|live|ep|album|mixtape|remix(es)?|collection|anthology|discography|songs)\b/i;
 const FILLER = new Set(["lil", "little", "the", "dj", "mc", "young", "big", "mr", "ms", "miss", "of", "and", "a", "da", "tha", "song"]);
-const words = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !FILLER.has(w));
-const bigrams = (s) => new Set([...Array(Math.max(0, s.length - 1))].map((_, i) => s.slice(i, i + 2)));
-function dice(x, y) {
+const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !FILLER.has(w));
+const bigrams = (s: string) => new Set([...Array(Math.max(0, s.length - 1))].map((_, i) => s.slice(i, i + 2)));
+function dice(x: string, y: string): number {
   const a = bigrams(x);
   const b = bigrams(y);
   if (!a.size || !b.size) return 0;
@@ -83,7 +85,7 @@ function dice(x, y) {
 }
 
 /** Whether a redirect is plausibly the same name: a shared real word, or a close spelling of the name or one of its words. */
-function sameName(alias, name) {
+function sameName(alias: string, name: string): boolean {
   if (RELEASE.test(alias)) return false;
   const aw = words(alias);
   // "Pitbull rapper", "The Best of Mac Dre": the name plus extra words is a qualifier or a release, not a spelling.
@@ -94,14 +96,16 @@ function sameName(alias, name) {
   return [normalize(name), ...nw].some((k) => dice(ak, k) >= 0.5);
 }
 
-async function build(tpl, subject, pack) {
+type Ranked = { name: string; title: string; views: number; score: number; fits: boolean; aliases?: string[] };
+
+async function build(tpl: Template, subject: Subject, pack: Pack): Promise<GenPrompt> {
   let titles = [...new Set(await tpl.answers(subject))];
   if (tpl.genreOnly && pack !== "general") {
     const facts = await subjectFacts(titles);
     titles = titles.filter((t) => facts.get(t)?.packs.has(pack));
   }
   const signals = await articleSignals(titles, { redirects: false });
-  const byKey = new Map();
+  const byKey = new Map<string, Ranked>();
   const subjectKey = normalize(subject.name);
   for (const s of signals.values()) {
     const name = display(s.title);
@@ -129,7 +133,7 @@ async function build(tpl, subject, pack) {
     const seen = new Set([own]);
     a.aliases = (r?.redirects ?? [])
       .map(display)
-      .filter((x) => x && x.length <= 45 && !x.includes(":") && sameName(x, a.name))
+      .filter((x): x is string => !!x && x.length <= 45 && !x.includes(":") && sameName(x, a.name))
       .filter((x) => {
         const k = normalize(x);
         if (!k || seen.has(k) || byKey.has(k)) return false;
@@ -143,7 +147,7 @@ async function build(tpl, subject, pack) {
   const id = promptId(pack, tpl, subject);
   const known = tpl.known ?? KNOWN_VIEWS;
   const { answers, grailCandidates } = assignTiers(id, ranked, known);
-  const prompt = {
+  const prompt: GenPrompt = {
     id,
     pack,
     template: tpl.id,
@@ -160,18 +164,19 @@ async function build(tpl, subject, pack) {
       ...(a.fits ? {} : { misfit: true }),
     })),
     grailCandidates,
+    fails: [],
   };
   prompt.fails = gate(prompt);
   return prompt;
 }
 
-const results = Object.fromEntries(PACKS.map((p) => [p, []]));
+const results = Object.fromEntries(PACKS.map((p) => [p, [] as GenPrompt[]])) as Record<Pack, GenPrompt[]>;
 for (const tpl of TEMPLATES) {
   if (opt.template && tpl.id !== opt.template) continue;
   log(`\n${tpl.id}: finding subjects`);
   const subjects = (await tpl.subjects()).filter((s) => s.size >= tpl.minSize && !curated.has(normalize(tpl.text(s, "general"))));
   const needFacts = subjects.filter((s) => !s.packs && !(tpl.packs?.length === 1));
-  const facts = needFacts.length ? await subjectFacts(needFacts.map((s) => s.article ?? s.name)) : new Map();
+  const facts = needFacts.length ? await subjectFacts(needFacts.map((s) => s.article ?? s.name)) : new Map<string, Facts>();
   log(`  ${subjects.length} subjects with ${tpl.minSize}+ answers`);
 
   for (const pack of PACKS) {
@@ -199,13 +204,13 @@ for (const [pack, list] of Object.entries(results)) {
 }
 
 // A page to read by eye: what a player would see, and why anything was rejected.
-const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 const lines = ["# Generated prompts", "", `Well-known means ${fmt(KNOWN_VIEWS)}+ Wikipedia views in 60 days (songs: 4k).`, ""];
 for (const [pack, list] of Object.entries(results)) {
   lines.push(`## ${pack} (${list.filter((p) => !p.fails.length).length} pass / ${list.length})`, "");
   for (const p of list) {
-    const by = (t) => p.answers.filter((a) => a.tier === t);
-    const show = (t, n) => by(t).slice(0, n).map((a) => `${a.name}${a.aliases ? ` _(${a.aliases.join(", ")})_` : ""} ${fmt(a.views)}`).join(" · ");
+    const by = (t: string) => p.answers.filter((a) => a.tier === t);
+    const show = (t: string, n: number) => by(t).slice(0, n).map((a) => `${a.name}${a.aliases ? ` _(${a.aliases.join(", ")})_` : ""} ${fmt(a.views)}`).join(" · ");
     lines.push(`### ${p.fails.length ? "✗" : "✓"} ${p.text}${p.rule ? ` — ${p.rule}` : ""}`);
     lines.push(`${p.answers.length} answers · \`${p.id}\`${p.fails.length ? ` · **rejected: ${p.fails.join(", ")}**` : ""}`, "");
     lines.push(`- **Radio Edit:** ${show("radio-edit", 8)}`);

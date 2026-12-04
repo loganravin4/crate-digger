@@ -21,7 +21,7 @@ export function LabGame({ meta }: { meta: PackMeta }) {
     return (
       <main className="mx-auto max-w-xl p-8">
         <p>
-          No generated {meta.name} prompts yet. Run <code>node scripts/generate/generate.mjs</code>.
+          No generated {meta.name} prompts yet. Run <code>node scripts/generate/generate.mts</code>.
         </p>
       </main>
     );

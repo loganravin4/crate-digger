@@ -11,7 +11,7 @@ const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
 // Free tiers allow only a few requests a minute; space them out.
 const GAP_MS = Number(process.env.CRATE_LLM_GAP_MS ?? (PROVIDER === "gemini" ? 7000 : 0));
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let last = 0;
 let fellBack = false;
 let stuck = false;
@@ -25,8 +25,10 @@ export const usedFallback = () => fellBack;
 
 export const providerName = () => (PROVIDER === "gemini" ? `gemini (${GEMINI_MODEL})` : PROVIDER === "claude" ? `claude (${CLAUDE_MODEL})` : PROVIDER);
 
-/** Sends one request and returns the parsed JSON object the model produced. */
-export async function complete({ system, user, schema, mock }) {
+type Request = { system: string; user: string; schema: object; mock: () => unknown };
+
+/** Sends one request and returns the parsed JSON object the model produced. The caller validates it. */
+export async function complete({ system, user, schema, mock }: Request): Promise<unknown> {
   if (PROVIDER === "mock") return mock();
   const wait = last + GAP_MS - Date.now();
   if (wait > 0) await sleep(wait);
@@ -37,21 +39,22 @@ export async function complete({ system, user, schema, mock }) {
 }
 
 /** Pulls the generated text out of an Interactions response, whichever shape it arrives in. */
-function textOf(data) {
+function textOf(data: Record<string, unknown>): string {
   if (typeof data.output_text === "string") return data.output_text;
-  const found = [];
-  const walk = (v) => {
+  const found: string[] = [];
+  const walk = (v: unknown): void => {
     if (!v || typeof v !== "object") return;
     if (Array.isArray(v)) return v.forEach(walk);
-    if (v.type === "text" && typeof v.text === "string") found.push(v.text);
-    for (const k of ["outputs", "output", "content", "parts", "steps"]) walk(v[k]);
+    const o = v as Record<string, unknown>;
+    if (o.type === "text" && typeof o.text === "string") found.push(o.text);
+    for (const k of ["outputs", "output", "content", "parts", "steps"]) walk(o[k]);
   };
   walk(data);
   if (!found.length) throw new Error(`No text in Gemini response: ${JSON.stringify(data).slice(0, 400)}`);
   return found.join("");
 }
 
-async function gemini(system, user, schema) {
+async function gemini(system: string, user: string, schema: object): Promise<unknown> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   // Once the main model has been busy this run, go straight to the fallback rather than wait on it again.
@@ -89,12 +92,16 @@ async function gemini(system, user, schema) {
   throw new QuotaError("Gemini kept refusing");
 }
 
-let anthropic;
-async function claude(system, user, schema) {
+// The SDK is optional (only for CRATE_LLM=claude), so this is the slice of it used here.
+type ClaudeReply = { stop_reason: string; stop_details?: { explanation?: string }; content: { type: string; text?: string }[] };
+type ClaudeClient = { beta: { messages: { create(params: object): Promise<ClaudeReply> } } };
+let anthropic: ClaudeClient | undefined;
+async function claude(system: string, user: string, schema: object): Promise<unknown> {
   if (!anthropic) {
-    let Anthropic;
+    let Anthropic: new () => ClaudeClient;
     try {
-      ({ default: Anthropic } = await import("@anthropic-ai/sdk"));
+      const sdk = "@anthropic-ai/sdk"; // a variable, so the type check doesn't need the package installed
+      ({ default: Anthropic } = await import(sdk));
     } catch {
       throw new Error("CRATE_LLM=claude needs the SDK: npm i -D @anthropic-ai/sdk");
     }
