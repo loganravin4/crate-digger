@@ -1,7 +1,7 @@
 /**
- * "Report this prompt": one per device, sent to /api/report. A random device id (shared with the
- * guess log) is the only thing stored about the player; it never leaves this site and isn't tied
- * to anything else.
+ * "Report this prompt": one per device, sent to /api/report. A random device id is the only thing
+ * stored about the player; it never leaves this site and isn't tied to anything else. The guess log
+ * uses its own id that changes daily (guesses.ts).
  */
 const DEVICE = "crate-digger:device";
 const REPORTED = "crate-digger:reported";

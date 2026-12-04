@@ -1,5 +1,22 @@
-import { deviceId } from "./report";
 import type { Pick } from "./storage";
+
+const DAY_ID = "crate-digger:day-id";
+
+/**
+ * A random id for one local date, replaced the next day, so a device's rounds count once per day but
+ * can't be linked across days. Separate from the report id in report.ts.
+ */
+function dayId(day: string): string {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DAY_ID) ?? "null") as { day?: string; id?: string } | null;
+    if (saved?.day === day && saved.id) return saved.id;
+    const id = crypto.randomUUID();
+    localStorage.setItem(DAY_ID, JSON.stringify({ day, id }));
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 /**
  * Logs a finished daily round to /api/guess: the answer landed and the guesses that missed. Fire
@@ -11,7 +28,7 @@ export function logRound(pick: Pick, day: string) {
     void fetch("/api/guess", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ promptId: pick.promptId, device: deviceId(), day, matched: pick.matched, misses: misses.slice(0, 15) }),
+      body: JSON.stringify({ promptId: pick.promptId, device: dayId(day), day, matched: pick.matched, misses: misses.slice(0, 15) }),
       keepalive: true,
     }).catch(() => {});
   } catch {
