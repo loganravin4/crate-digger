@@ -2,7 +2,8 @@
 # deals queued per pack. Generation or the language pass can fail (Wikipedia rate limits, a busy
 # model) without stopping the schedule: the publish step still tops up deals from the pool.
 #
-# Secrets (Settings → Secrets and variables → Actions): DATABASE_URL, GEMINI_API_KEY.
+# Secrets (Settings → Secrets and variables → Actions): DATABASE_URL, GEMINI_API_KEY. Each is set only on
+# the steps that use it, so dependency install scripts never see them.
 
 name: Nightly prompts
 
@@ -22,9 +23,6 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,18 +47,26 @@ jobs:
         continue-on-error: true
         timeout-minutes: 90
         run: node scripts/generate/generate.mjs --per 3
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Language pass
         continue-on-error: true
         timeout-minutes: 60
         run: node scripts/generate/polish.mjs --minutes 45
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
       - name: Publish and schedule
         run: node scripts/generate/publish.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Guess report
         continue-on-error: true
         run: node scripts/generate/guesses.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Summary
         if: always()

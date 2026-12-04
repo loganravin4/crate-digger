@@ -116,6 +116,9 @@ const untail = (a) => {
 };
 const baseTier = (i, n) => (i >= Math.round(n * 0.8) ? "white-label" : "b-side");
 
+// Wikipedia text reaches the model, so model text that looks like a link or handle never publishes.
+const LINKISH = /https?:|www\.|@|\b[a-z0-9-]+\.(com|net|org|io|co|ly|gg|xyz|app|dev)\b/i;
+
 /** Applies a validated reply. Returns the new prompt and a list of what changed, for review. */
 function apply(p, r) {
   const changes = [];
@@ -125,7 +128,7 @@ function apply(p, r) {
 
   if (r.text && /^Name (a|an|any|the|one)\b/i.test(r.text) && r.text.length <= 80 && r.text !== p.text) changes.push(`text: "${p.text}" → "${r.text}"`);
   const text = r.text && /^Name (a|an|any|the|one)\b/i.test(r.text) && r.text.length <= 80 ? r.text.replace(/\.$/, "") : p.text;
-  const rule = typeof r.rule === "string" && r.rule.length <= 60 ? r.rule.trim() : p.rule ?? "";
+  const rule = typeof r.rule === "string" && r.rule.length <= 60 && !LINKISH.test(r.rule) ? r.rule.trim() : p.rule ?? "";
 
   // Grail: only one of our own candidates.
   const grail = p.grailCandidates.find((c) => normalize(c) === normalize(r.grail));
@@ -163,7 +166,7 @@ function apply(p, r) {
   for (const { name, quip } of r.quips ?? []) {
     const i = find(name);
     const q = quip?.trim();
-    if (i === undefined || !q || q.length > 140 || q.includes("!")) continue;
+    if (i === undefined || !q || q.length > 140 || q.includes("!") || LINKISH.test(q)) continue;
     answers[i].quip = q;
     changes.push(`quip: ${answers[i].name}: ${q}`);
   }

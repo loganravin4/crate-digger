@@ -49,6 +49,13 @@ if (sql && !DRY) {
       and prompt_ids && array(select id from prompts where status = 'retired')
     returning pack, to_char(date, 'YYYY-MM-DD') as date`;
   if (pulled.length) console.error(`Pulled ${pulled.length} upcoming deals that held a retired prompt.`);
+  // Retention, as stated on /privacy: player guesses and reports are deleted after 12 months.
+  // A retired prompt stays retired after its reports go.
+  const purged = await sql`
+    with g as (delete from guesses where day < (now() at time zone 'utc')::date - interval '12 months' returning 1),
+         r as (delete from reports where created_at < now() - interval '12 months' returning 1)
+    select (select count(*) from g)::int as guesses, (select count(*) from r)::int as reports`;
+  if (purged[0].guesses || purged[0].reports) console.error(`Deleted ${purged[0].guesses} guesses and ${purged[0].reports} reports older than 12 months.`);
 }
 
 // The game's Answer shape only; review fields (views, misfit) stay local.
