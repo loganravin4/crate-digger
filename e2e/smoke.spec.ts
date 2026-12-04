@@ -3,12 +3,15 @@ import general from "../src/data/packs/general.json";
 
 const PAGES = ["/", "/play/general", "/play/hiphop", "/play/pop", "/play/general/practice", "/privacy", "/accessibility"];
 
-/** Console errors on the page, minus network failures from /api (there's no database in this build). */
+/**
+ * Console errors on the page, minus network failures from /api (there's no database in this build)
+ * and three.js reporting that WebGL is off (CI runs without it; the game falls back on its own).
+ */
 function watchErrors(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+    if (m.type() === "error" && !/Failed to load resource|WebGL context could not be created/.test(m.text())) errors.push(m.text());
   });
   return errors;
 }
