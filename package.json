@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "verify": "npm run typecheck && npm run lint && npm run test"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.1",
@@ -16,14 +21,22 @@
     "three": "^0.181.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "@playwright/test": "1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "^0.181.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  },
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": ">=24"
   }
 }
