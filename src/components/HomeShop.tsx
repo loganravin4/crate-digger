@@ -25,6 +25,7 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
   const [noGl, setNoGl] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
   const stepRefs = useRef<(HTMLElement | null)[]>([]);
+  const introRef = useRef<HTMLDivElement>(null);
   const leaveTimer = useRef(0);
 
   // Next keeps this page alive, hidden, while a game is open. When it hides, drop the handoff
@@ -64,6 +65,8 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
     window.addEventListener("resize", onResize);
     const targets: [Element, number][] = [];
     if (heroRef.current) targets.push([heroRef.current, -1]);
+    // The intro starts the dive, so the shop-front sleeves are gone before its text scrolls over them.
+    if (introRef.current) targets.push([introRef.current, 0]);
     stepRefs.current.forEach((el, i) => el && targets.push([el, i]));
     const io = new IntersectionObserver(
       (entries) => {
@@ -126,6 +129,8 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
           </div>
 
           <nav aria-label="Pick a pack" className="pointer-events-auto relative mx-auto mt-auto w-full max-w-[76rem] px-4 pb-6 sm:px-8">
+            {/* The sleeves' feet fade into the counter, so labels never sit on cover art. */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-10 bottom-0 -z-10 bg-gradient-to-b from-transparent via-ink/90 via-40% to-ink sm:hidden" />
             <p className="smallprint mb-2 text-paper-mute">{noGl ? "Pick a pack" : "Pull a record from the front of the crate"}</p>
             <ul className="grid grid-cols-3 gap-2">
               {packs.map((p, i) => (
@@ -147,7 +152,7 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
                     }}
                     onFocus={() => sceneRef.current?.setHover(i)}
                     onBlur={() => sceneRef.current?.setHover(-1)}
-                    className={`tone-${p.tone} group flex min-h-16 flex-col justify-center border-t-4 border-[var(--field)] bg-ink/80 px-3 py-2 no-underline backdrop-blur-[3px] transition-colors duration-200 ${
+                    className={`tone-${p.tone} group flex min-h-16 flex-col justify-center border-t-4 border-[var(--field)] bg-ink sm:bg-ink/80 px-3 py-2 no-underline backdrop-blur-[3px] transition-colors duration-200 ${
                       hover === i ? "bg-[var(--field)] text-[var(--on)]" : "text-paper"
                     }`}
                   >
@@ -166,6 +171,10 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
         </section>
 
         <section aria-labelledby="dig-title" className="relative">
+          {/* Solid ink under the intro: the crate turns and dives behind it, and type over 3D was unreadable. */}
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[8dvh] -translate-y-full bg-gradient-to-b from-transparent to-ink" />
+          <div ref={introRef} className="relative bg-ink pb-[8dvh]">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[8dvh] translate-y-full bg-gradient-to-b from-ink to-transparent" />
           <div className="mx-auto w-full max-w-[76rem] px-4 sm:px-8">
             <h2 id="dig-title" className="voice max-w-[12ch] pt-[8dvh] text-[clamp(2.75rem,8vw,5rem)]">
               How deep can you dig?
@@ -174,6 +183,7 @@ export function HomeShop({ packs, examples, examplePrompt }: { packs: PackMeta[]
               Every answer to <span className="text-paper">{examplePrompt.toLowerCase()}</span> sits somewhere in the crate. The
               hits are up front. Keep scrolling to dig.
             </p>
+          </div>
           </div>
           <ol>
             {TIER_IDS.map((t, i) => {
