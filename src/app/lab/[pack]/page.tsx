@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getPack, PACKS } from "@/data/packs";
+import { packMeta, PACKS } from "@/data/packs";
 import { LabGame } from "./LabGame";
 
 // Local-only: plays prompts from the generator (scripts/generate) before they go anywhere near players.
@@ -22,7 +22,7 @@ export default function LabPage({ params }: PageProps<"/lab/[pack]">) {
 
 async function Lab({ params }: { params: PageProps<"/lab/[pack]">["params"] }) {
   const { pack } = await params;
-  const found = getPack(pack);
-  if (!found) notFound();
-  return <LabGame meta={found.meta} />;
+  const meta = packMeta(pack);
+  if (!meta) notFound();
+  return <LabGame meta={meta} />;
 }

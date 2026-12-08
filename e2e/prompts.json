@@ -1,0 +1,1160 @@
+{
+ "general": [
+  {
+   "id": "general-c-songs-taylor-swift",
+   "text": "Name a song by Taylor Swift",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 12246,
+    "artist": "Taylor Swift"
+   },
+   "answers": [
+    {
+     "name": "Cruel Summer",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "I Knew You Were Trouble",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "You Belong With Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Anti-Hero",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Look What You Made Me Do",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Style",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "All Too Well",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Karma",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Foolish One",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-drake",
+   "text": "Name a song by Drake",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 246791,
+    "artist": "Drake"
+   },
+   "answers": [
+    {
+     "name": "One Dance",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "God's Plan",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Passionfruit",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Hotline Bling",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Rich Baby Daddy",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Toosie Slide",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Headlines",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "In My Feelings",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Away From Home",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-beyonce",
+   "text": "Name a song by Beyoncé",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 145,
+    "artist": "Beyoncé"
+   },
+   "answers": [
+    {
+     "name": "Drunk in Love",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Single Ladies",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Crazy In Love",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Deja Vu",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Baby Boy",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "7/11",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "CUFF IT",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Halo",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Schoolin' Life",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-bruno-mars",
+   "text": "Name a song by Bruno Mars",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 429675,
+    "artist": "Bruno Mars"
+   },
+   "answers": [
+    {
+     "name": "When I Was Your Man",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "24K Magic",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Treasure",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Locked out of Heaven",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "That's What I Like",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Die With A Smile",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Leave The Door Open",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Uptown Funk",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Moonshine",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-ed-sheeran",
+   "text": "Name a song by Ed Sheeran",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 384236,
+    "artist": "Ed Sheeran"
+   },
+   "answers": [
+    {
+     "name": "Shape of You",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Perfect",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Castle on the Hill",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Photograph",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Thinking out Loud",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Shivers",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "I Don't Care",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "The A Team",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Head > Heels",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-coldplay",
+   "text": "Name a song by Coldplay",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 892,
+    "artist": "Coldplay"
+   },
+   "answers": [
+    {
+     "name": "Clocks",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "A Sky Full of Stars",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Speed of Sound",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Hymn for the Weekend",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Paradise",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Viva La Vida",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Something Just Like This",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Adventure of a Lifetime",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "i Am A Mountain",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-imagine-dragons",
+   "text": "Name a song by Imagine Dragons",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 416239,
+    "artist": "Imagine Dragons"
+   },
+   "answers": [
+    {
+     "name": "Whatever It Takes",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Believer",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Natural",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Thunder",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Enemy",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Radioactive",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Sucker for Pain",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Birds",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Release",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "general-c-songs-bad-bunny",
+   "text": "Name a song by Bad Bunny",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 10583405,
+    "artist": "Bad Bunny"
+   },
+   "answers": [
+    {
+     "name": "NUEVAYoL",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "DtMF",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Tití Me Preguntó",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "BAILE INoLVIDABLE",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "MONACO",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "DÁKITI",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "EoO",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "MIA",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "RLNDT",
+     "tier": "holy-grail"
+    }
+   ]
+  }
+ ],
+ "hiphop": [
+  {
+   "id": "hiphop-c-songs-drake",
+   "text": "Name a song by Drake",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 246791,
+    "artist": "Drake"
+   },
+   "answers": [
+    {
+     "name": "One Dance",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "God's Plan",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Passionfruit",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Hotline Bling",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Rich Baby Daddy",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Toosie Slide",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Headlines",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "In My Feelings",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Screw The World",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-kendrick-lamar",
+   "text": "Name a song by Kendrick Lamar",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 525046,
+    "artist": "Kendrick Lamar"
+   },
+   "answers": [
+    {
+     "name": "Swimming Pools",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "HUMBLE.",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Not Like Us",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "luther",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "tv off",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "DNA.",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Pray For Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "peekaboo",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Black Boy Fly",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-kanye-west",
+   "text": "Name a song by Kanye West",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 230,
+    "artist": "Kanye West"
+   },
+   "answers": [
+    {
+     "name": "Flashing Lights",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Heartless",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "All Of The Lights",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Stronger",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Gold Digger",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "All Falls Down",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Runaway",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Can't Tell Me Nothing",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Ok Ok pt 2",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-travis-scott",
+   "text": "Name a song by Travis Scott",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 4495513,
+    "artist": "Travis Scott"
+   },
+   "answers": [
+    {
+     "name": "goosebumps",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "SICKO MODE",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "FE!N",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "HIGHEST IN THE ROOM",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Antidote",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "THE SCOTTS",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "BUTTERFLY EFFECT",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "MELTDOWN",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Zombies",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-j-cole",
+   "text": "Name a song by J. Cole",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 339209,
+    "artist": "J. Cole"
+   },
+   "answers": [
+    {
+     "name": "Work Out",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "MIDDLE CHILD",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Power Trip",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "All My Life",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "LONDON",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "No Role Modelz",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Wet Dreamz",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Two Six",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Friday Night Lights",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-lil-wayne",
+   "text": "Name a song by Lil Wayne",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 74309,
+    "artist": "Lil Wayne"
+   },
+   "answers": [
+    {
+     "name": "Lollipop",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Forever",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "A Milli",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Look At Me Now",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "6 Foot 7 Foot",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "She Will",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Loyal",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Mrs. Officer",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Get Down",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-nicki-minaj",
+   "text": "Name a song by Nicki Minaj",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 382937,
+    "artist": "Nicki Minaj"
+   },
+   "answers": [
+    {
+     "name": "Starships",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Pound The Alarm",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Super Bass",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Anaconda",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Moment 4 Life",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Bang Bang",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Hey Mama",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Only",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "HOV Lane",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "hiphop-c-songs-eminem",
+   "text": "Name a song by Eminem",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 13,
+    "artist": "Eminem"
+   },
+   "answers": [
+    {
+     "name": "Lose Yourself",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Mockingbird",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Without Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Cleanin' Out My Closet",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Not Afraid",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "The Real Slim Shady",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Superman",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Sing For The Moment",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Stimulate",
+     "tier": "holy-grail"
+    }
+   ]
+  }
+ ],
+ "pop": [
+  {
+   "id": "pop-c-songs-taylor-swift",
+   "text": "Name a song by Taylor Swift",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 12246,
+    "artist": "Taylor Swift"
+   },
+   "answers": [
+    {
+     "name": "Cruel Summer",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "I Knew You Were Trouble",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "You Belong With Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Anti-Hero",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Look What You Made Me Do",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Style",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "All Too Well",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Karma",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "epiphany",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-ariana-grande",
+   "text": "Name a song by Ariana Grande",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 1562681,
+    "artist": "Ariana Grande"
+   },
+   "answers": [
+    {
+     "name": "7 rings",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Dangerous Woman",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "thank u, next",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Into You",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "no tears left to cry",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "we can't be friends",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "God is a woman",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "break up with your girlfriend, i'm bored",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Lovin' It",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-billie-eilish",
+   "text": "Name a song by Billie Eilish",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 9635624,
+    "artist": "Billie Eilish"
+   },
+   "answers": [
+    {
+     "name": "WILDFLOWER",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "BIRDS OF A FEATHER",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "everything i wanted",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "LUNCH",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "when the party's over",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Happier Than Ever",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "What Was I Made For?",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "bad guy",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "all the good girls go to hell",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-the-weeknd",
+   "text": "Name a song by The Weeknd",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 4050205,
+    "artist": "The Weeknd"
+   },
+   "answers": [
+    {
+     "name": "Blinding Lights",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Save Your Tears",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "The Hills",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Die For You",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Starboy",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Call Out My Name",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Cry For Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Can't Feel My Face",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Heaven Or Las Vegas",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-dua-lipa",
+   "text": "Name a song by Dua Lipa",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 8706544,
+    "artist": "Dua Lipa"
+   },
+   "answers": [
+    {
+     "name": "New Rules",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Houdini",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Levitating",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "IDGAF",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Break My Heart",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Dance The Night",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Don't Start Now",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "One Kiss",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Bad Together",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-olivia-rodrigo",
+   "text": "Name a song by Olivia Rodrigo",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 11152580,
+    "artist": "Olivia Rodrigo"
+   },
+   "answers": [
+    {
+     "name": "vampire",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "deja vu",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "good 4 u",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "traitor",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "drivers license",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "drop dead",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "stupid song",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "the cure",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Out of the Old",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-lady-gaga",
+   "text": "Name a song by Lady Gaga",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 75491,
+    "artist": "Lady Gaga"
+   },
+   "answers": [
+    {
+     "name": "Bad Romance",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Shallow",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Abracadabra",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Die With A Smile",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Rain On Me",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Alejandro",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Poker Face",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Just Dance",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Let's Do It",
+     "tier": "holy-grail"
+    }
+   ]
+  },
+  {
+   "id": "pop-c-songs-katy-perry",
+   "text": "Name a song by Katy Perry",
+   "rule": "Lead or featured artist",
+   "check": {
+    "kind": "artist-track",
+    "artistId": 144227,
+    "artist": "Katy Perry"
+   },
+   "answers": [
+    {
+     "name": "The One That Got Away",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Last Friday Night",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Roar",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Dark Horse",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "California Gurls",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Teenage Dream",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Hot N Cold",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Part Of Me",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Resilient",
+     "tier": "holy-grail"
+    }
+   ]
+  }
+ ]
+}

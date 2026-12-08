@@ -1,24 +1,31 @@
 #!/usr/bin/env node
-// Builds the curated packs (src/data/packs/*.json) from Deezer: song and album prompts about
-// mainstream acts from 2000 on, ranked by plays, plus hand-made member lists and year-end hits.
+// Builds the curated packs from Deezer and writes them to the prompts table in Neon: song and album
+// prompts about mainstream acts from 2000 on, ranked by plays, plus hand-made member lists and
+// year-end hits. Answers past each prompt's curated list are its tail (they score White Label).
 //
-//   node scripts/generate/deezer.mts [--pack pop] [--only "Taylor Swift"]
+//   node --env-file=.env.local scripts/generate/deezer.mts              rebuild every pack
+//   node --env-file=.env.local scripts/generate/deezer.mts --pack pop   one pack
+//   node --env-file=.env.local scripts/generate/deezer.mts --kind albums  only album prompts, in place
+//   node scripts/generate/deezer.mts --only "Taylor Swift"              spot check, writes nothing
+//   node scripts/generate/deezer.mts --dry-run                          to scripts/generate/out/curated-<pack>.json
 //
-// Answers past each prompt's curated list go to public/tails/<id>.json (they score White Label).
-// Deezer replies are cached in scripts/generate/.cache/deezer for two weeks, so reruns are fast.
+// A full pack rebuild retires the pack's curated prompts it no longer makes. Prompts in deals up to
+// tomorrow are never changed. Deezer replies are cached in scripts/generate/.cache/deezer for two weeks.
 
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { Answer, Check, PackFile, Prompt } from "../../src/data/types.ts";
-import { artistReleases, artistSongs, autoAliases, cleanTitle, deezerStats, resolveArtist, yearEndHits } from "./lib/catalog.mts";
+import type { Answer, Check, Prompt } from "../../src/data/types.ts";
+import { artistReleases, type Release, artistSongs, autoAliases, cleanTitle, deezerStats, resolveArtist, yearEndHits } from "./lib/catalog.mts";
+import { openDb, writeCurated } from "./lib/db.mts";
+import { packProblems } from "./lib/validate.mts";
 import { normalize } from "./lib/wiki.mts";
 import { assignTiers } from "./tier.mts";
 import { PACK_IDS, type Pack, type TierId } from "./lib/types.mts";
 
-const { values: opt } = parseArgs({ options: { pack: { type: "string" }, only: { type: "string" } } });
+const { values: opt } = parseArgs({ options: { pack: { type: "string" }, only: { type: "string" }, kind: { type: "string" }, "dry-run": { type: "boolean" } } });
 const root = path.resolve(import.meta.dirname, "../..");
-const tailDir = path.join(root, "public/tails");
+const outDir = path.join(import.meta.dirname, "out");
 const log = (...a: unknown[]) => console.error(...a);
 
 const CAP = 250; // curated answers per prompt; the rest ship as a tail, fetched only when needed
@@ -178,8 +185,8 @@ const slug = (s: string) =>
 type Ranked = { name: string; views: number; fits: boolean; aliases?: string[] };
 
 /** Tiers over the whole ranked list, exactly one Holy Grail, then the curated part and the tail. */
-function finish(id: string, ranked: Ranked[], grailFloor: number): { answers: Answer[]; tail: string[]; grail: string; radio: string[] } {
-  const { answers } = assignTiers(id, ranked, undefined, { grailFloor });
+function finish(id: string, ranked: Ranked[], grailFloor: number, tiers?: TierId[]): { answers: Answer[]; tail: string[]; grail: string; radio: string[] } {
+  const answers = tiers ? ranked.map((a, i) => ({ ...a, tier: tiers[i] })) : assignTiers(id, ranked, undefined, { grailFloor }).answers;
   if (!answers.some((a) => a.tier === "holy-grail")) {
     // Nothing deep enough in the bottom quarter: take the deepest fitting answer from the bottom half.
     const half = answers.slice(Math.floor(answers.length / 2)).filter((a) => a.fits && a.views >= grailFloor && a.name.length >= 3);
@@ -207,6 +214,39 @@ function finish(id: string, ranked: Ranked[], grailFloor: number): { answers: An
     grail: answers.find((a) => a.tier === "holy-grail")?.name ?? "",
     radio: answers.filter((a) => a.tier === "radio-edit").map((a) => a.name),
   };
+}
+
+/**
+ * An artist has a dozen or so albums, too few for percentile bands: the last few would land in White
+ * Label though fans know them all ("folklore" did). Ranks by followers and by how known the songs
+ * are together, keeps studio albums at B-Side or better, and drops side releases few people follow
+ * (a 1,300-fan single collection made the Taylor Swift list).
+ */
+function albumTiers(releases: Release[]): { order: Release[]; tiers: TierId[] } {
+  const studioFans = releases.filter((r) => r.studio).map((r) => r.fans).sort((a, b) => a - b);
+  const median = studioFans[Math.floor(studioFans.length / 2)] ?? 0;
+  const kept = releases.filter((r) => r.studio || r.fans >= median * 0.1);
+  const place = (key: (r: Release) => number) => new Map([...kept].sort((a, b) => key(b) - key(a)).map((r, i) => [r, i]));
+  const byFans = place((r) => r.fans);
+  const bySongs = place((r) => r.score);
+  const order = [...kept].sort((a, b) => byFans.get(a)! + bySongs.get(a)! - (byFans.get(b)! + bySongs.get(b)!) || b.score - a.score);
+  const n = order.length;
+  const staff = 3 + Math.ceil((n - 3) * 0.35);
+  const album = 3 + Math.ceil((n - 3) * 0.7);
+  const tiers = order.map((r, i): TierId => {
+    if (i < 3) return "radio-edit";
+    if (i < staff) return "staff-pick";
+    if (i < album) return "album-track";
+    return r.studio || r.fans >= median * 0.25 ? "b-side" : "white-label";
+  });
+  // The grail is the least known studio album in the bottom half: a real album few would think of.
+  let grail = -1;
+  order.forEach((r, i) => {
+    if (r.studio && i >= n / 2) grail = i;
+  });
+  if (grail < 0) grail = n - 1;
+  tiers[grail] = "holy-grail";
+  return { order, tiers };
 }
 
 type Built = { prompt: Prompt; tail: string[]; note: string };
@@ -247,12 +287,11 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
 
   if (spec.kind === "albums") {
     const id = `${pack}-c-albums-${slug(spec.artist)}`;
-    const releases = (await artistReleases(artist)).filter((r) => r.fans >= 50 || r.studio);
-    const studio = releases.filter((r) => r.studio).length;
+    const all = (await artistReleases(artist)).filter((r) => r.fans >= 50 || r.studio);
+    const studio = all.filter((r) => r.studio).length;
     if (studio < 5) return log(`  ✗ ${spec.artist}: only ${studio} albums`), null;
-    // The grail is a studio album (an EP of one single is no find) that few follow, not a classic whose songs scored low.
-    const fans = releases.map((r) => r.fans).sort((a, b) => a - b)[Math.floor(releases.length / 2)];
-    const out = finish(id, releases.map((r) => ({ name: r.name, aliases: r.aliases, views: r.score, fits: r.studio && r.fans <= fans })), 0);
+    const { order: releases, tiers } = albumTiers(all);
+    const out = finish(id, releases.map((r) => ({ name: r.name, aliases: r.aliases, views: r.score, fits: r.studio })), 0, tiers);
     const check: Check = { kind: "artist-album", artistId: artist.id, artist: artist.name };
     return {
       prompt: { id, text: `Name an album by ${spec.artist}`, rule: ALBUM_RULE, check, answers: [...out.answers, ...out.tail.map((name) => ({ name, tier: "white-label" as const }))] },
@@ -274,14 +313,21 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
   };
 }
 
+const DRY = opt["dry-run"] || !!opt.only;
+const sql = DRY ? null : await openDb();
+if (!DRY && !sql) {
+  log("Set DATABASE_URL in .env.local, or pass --dry-run.");
+  process.exit(1);
+}
+
 const packs = PACK_IDS.filter((p) => !opt.pack || p === opt.pack);
-const tails = new Map<string, string[]>();
 for (const pack of packs) {
   log(`\n${pack}`);
-  const file = path.join(root, "src/data/packs", `${pack}.json`);
   const prompts: Prompt[] = [];
+  const tails = new Map<string, string[]>();
   for (const spec of SPECS[pack]) {
     if (opt.only && !("artist" in spec && spec.artist === opt.only)) continue;
+    if (opt.kind && spec.kind !== opt.kind) continue;
     const label = "artist" in spec ? `${spec.kind} ${spec.artist}` : spec.kind === "year" ? `year ${spec.year}` : `members ${spec.group}`;
     process.stderr.write(`  ${label}… `);
     const b = await build(pack, spec);
@@ -290,19 +336,22 @@ for (const pack of packs) {
     prompts.push(b.prompt);
     if (b.tail.length) tails.set(b.prompt.id, b.tail);
   }
-  if (opt.only) continue; // a spot check never overwrites a pack
-  const data: PackFile = { id: pack, prompts };
-  fs.writeFileSync(file, JSON.stringify(data, null, 1) + "\n");
-  log(`  wrote ${prompts.length} prompts to ${path.relative(root, file)}`);
-}
-
-if (!opt.only) {
-  fs.mkdirSync(tailDir, { recursive: true });
-  for (const [id, names] of tails) fs.writeFileSync(path.join(tailDir, `${id}.json`), JSON.stringify(names) + "\n");
-  // Tails for prompts that no longer exist (in the packs this run rebuilt) go.
-  for (const f of fs.readdirSync(tailDir)) {
-    const id = f.replace(/\.json$/, "");
-    if (packs.some((p) => id.startsWith(`${p}-`)) && !tails.has(id)) fs.rmSync(path.join(tailDir, f));
+  if (opt.only) continue; // a spot check writes nothing
+  const issues = packProblems(prompts);
+  if (issues.length) {
+    log(`  ✗ not written, ${issues.length} problems:\n    ${issues.join("\n    ")}`);
+    process.exitCode = 1;
+    continue;
   }
+  if (!sql) {
+    fs.mkdirSync(outDir, { recursive: true });
+    const file = path.join(outDir, `curated-${pack}.json`);
+    fs.writeFileSync(file, JSON.stringify(prompts.map((p) => ({ ...p, tail: tails.get(p.id) ?? [] })), null, 1) + "\n");
+    log(`  dry run: ${prompts.length} prompts in ${path.relative(root, file)}`);
+    continue;
+  }
+  // --kind rebuilds one kind of prompt in place; a full rebuild retires what the pack no longer makes.
+  const r = await writeCurated(sql, pack, prompts, tails, { retireOthers: !opt.kind });
+  log(`  wrote ${r.written} prompts${r.held.length ? `, held ${r.held.length} in live deals (${r.held.join(", ")})` : ""}${r.retired ? `, retired ${r.retired}` : ""}`);
 }
 log(`\nDone. ${deezerStats.network} Deezer requests, ${deezerStats.cached} from cache.`);

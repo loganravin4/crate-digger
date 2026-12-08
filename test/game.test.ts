@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
-import { PACKS } from "@/data/packs";
 import { dailyPrompts } from "@/lib/daily";
 import { match, matchDetailed, normalize } from "@/lib/match";
 import { bandFor, MAX_TOTAL, pointsFor, ROUNDS, tierOf } from "@/lib/score";
-import { isTier } from "@/lib/tiers";
-import general from "@/data/packs/general.json";
-import hiphop from "@/data/packs/hiphop.json";
-import pop from "@/data/packs/pop.json";
+import { packProblems, problems } from "../scripts/generate/lib/validate.mts";
 
 const prompt: Prompt = {
   id: "t",
@@ -80,35 +76,44 @@ describe("scoring", () => {
   });
 });
 
-// The curated packs ship in the bundle and are the fallback when the database is down.
-describe.each([
-  ["general", general],
-  ["hiphop", hiphop],
-  ["pop", pop],
-])("%s pack", (id, pack) => {
-  const prompts = (pack as { prompts: Prompt[] }).prompts;
+// What the generator checks before a curated prompt goes in the database.
+describe("prompt validation", () => {
+  const good: Prompt = {
+    id: "pop-c-songs-x",
+    text: "Name a song by X",
+    check: { kind: "artist-track", artistId: 1, artist: "X" },
+    answers: [
+      { name: "Hit", tier: "radio-edit" },
+      { name: "Deep Cut", tier: "holy-grail" },
+    ],
+  };
 
-  it("has unique ids and enough prompts for a day", () => {
-    expect(new Set(prompts.map((p) => p.id)).size).toBe(prompts.length);
-    expect(prompts.length).toBeGreaterThanOrEqual(ROUNDS);
-    expect(PACKS.some((p) => p.id === id)).toBe(true);
+  it("passes a sound prompt", () => {
+    expect(problems(good)).toEqual([]);
   });
 
-  it.each(prompts.map((p) => [p.id, p] as const))("%s has valid tiers, one holy grail, and no answers that collide", (_, p) => {
-    expect(p.answers.every((a) => isTier(a.tier))).toBe(true);
-    expect(p.answers.filter((a) => a.tier === "holy-grail")).toHaveLength(1);
-    const keys = p.answers.map((a) => normalize(a.name));
-    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+  it("wants exactly one Holy Grail, known tiers, and no answers that collide", () => {
+    expect(problems({ ...good, answers: [{ name: "Hit", tier: "radio-edit" }] })).toContain("0 Holy Grails");
+    expect(problems({ ...good, answers: [...good.answers, { name: "Odd", tier: "gold" as never }] })).toContain("unknown tier on Odd");
+    expect(problems({ ...good, answers: [...good.answers, { name: "hit!", tier: "b-side" }] })).toContain("answers collide: hit");
   });
 
-  it.each(prompts.map((p) => [p.id, p] as const))("%s says how a guess off the list is checked", (_, p) => {
-    expect(["artist-track", "artist-album", "year-track", "open"]).toContain(p.check?.kind);
-    if (p.check?.kind === "artist-track" || p.check?.kind === "artist-album") expect(p.check.artistId).toBeGreaterThan(0);
+  it("wants a check with an artist id", () => {
+    expect(problems({ ...good, check: undefined })).toContain("no check");
+    expect(problems({ ...good, check: { kind: "artist-album", artistId: 0, artist: "X" } })).toContain("check has no artist id");
   });
+
+  it("catches duplicate ids across a pack", () => {
+    expect(packProblems([good, good])).toContain("duplicate ids: pop-c-songs-x");
+  });
+});
+
+describe("daily pick", () => {
+  const pool: Prompt[] = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, text: `Prompt ${i}`, answers: [{ name: "A", tier: "holy-grail" }] }));
 
   it("deals seven different prompts, the same ones all day", () => {
-    const today = dailyPrompts(id, prompts, "2026-12-04");
+    const today = dailyPrompts("general", pool, "2026-12-04");
     expect(new Set(today.map((p) => p.id)).size).toBe(ROUNDS);
-    expect(dailyPrompts(id, prompts, "2026-12-04").map((p) => p.id)).toEqual(today.map((p) => p.id));
+    expect(dailyPrompts("general", pool, "2026-12-04").map((p) => p.id)).toEqual(today.map((p) => p.id));
   });
 });

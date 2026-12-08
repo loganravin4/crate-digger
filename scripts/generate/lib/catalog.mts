@@ -246,7 +246,7 @@ export async function artistReleases(artist: DeezerArtist): Promise<Release[]> {
     .sort((x, y) => x.name.length - y.name.length);
   for (const { a, name } of bases) {
     let key = normalize(name);
-    const colon = name.split(":")[0].trim();
+    const colon = editionless(name.split(":")[0].trim());
     if (colon !== name && out.has(normalize(colon))) key = normalize(colon);
     if (!key || OFFENSIVE.test(name)) continue;
     // An EP named after one of its tracks is a single with its remixes: a song, not a release.

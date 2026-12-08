@@ -2,14 +2,14 @@ import type { Prompt } from "@/data/types";
 
 /**
  * Long-tail coverage: every correct answer we found beyond the curated list, all scored as
- * White Label. Stored one file per prompt (public/tails/<id>.json) and fetched only when needed.
+ * White Label. Kept with the prompt in the database and fetched from /api/tail only when needed.
  */
 const loads = new Map<string, Promise<string[]>>();
 
 export function loadTail(promptId: string): Promise<string[]> {
   let p = loads.get(promptId);
   if (!p) {
-    p = fetch(`/tails/${promptId}.json`)
+    p = fetch(`/api/tail/${encodeURIComponent(promptId)}`)
       .then((r) => (r.ok ? (r.json() as Promise<string[]>) : []))
       .catch(() => []);
     loads.set(promptId, p);
