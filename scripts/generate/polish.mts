@@ -31,7 +31,7 @@ fs.mkdirSync(cacheDir, { recursive: true });
 const TOP = 60; // answers the model sees in full, with aliases
 const CHECK = 140; // answers it checks for ones that don't belong
 
-const SYSTEM = `You edit prompts for Crate Digger, a daily music trivia game. Players type answers to a prompt like "Name a song by Prince". Every correct answer scores, and rarer answers score more. Answers come from Wikipedia and are ranked by how familiar they are.
+const SYSTEM = `You edit prompts for Crate Digger, a daily music trivia game. Players type answers to a prompt like "Name a song by Rihanna". Every correct answer scores, and rarer answers score more. Answers come from Deezer's catalog and Billboard charts and are ranked by how familiar they are. Prompts stay mainstream and 2000 onward.
 
 Return JSON only, following the schema. Use American English.
 
@@ -130,7 +130,7 @@ const untail = (a: GenAnswer): GenAnswer => {
 };
 const baseTier = (i: number, n: number): TierId => (i >= Math.round(n * 0.8) ? "white-label" : "b-side");
 
-// Wikipedia text reaches the model, so model text that looks like a link or handle never publishes.
+// Catalog and Wikipedia text reaches the model, so model text that looks like a link or handle never publishes.
 const LINKISH = /https?:|www\.|@|\b[a-z0-9-]+\.(com|net|org|io|co|ly|gg|xyz|app|dev)\b/i;
 
 /** Applies a validated reply. Returns the new prompt and a list of what changed, for review. */
