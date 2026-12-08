@@ -8755,15 +8755,19 @@
      "tier": "radio-edit"
     },
     {
-     "name": "1989",
-     "tier": "radio-edit"
-    },
-    {
      "name": "Lover",
      "tier": "radio-edit"
     },
     {
      "name": "reputation",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Fearless",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "1989",
      "tier": "staff-pick"
     },
     {
@@ -8771,36 +8775,28 @@
      "tier": "staff-pick"
     },
     {
-     "name": "Fearless",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "THE TORTURED POETS DEPARTMENT",
+     "name": "folklore",
      "tier": "staff-pick"
     },
     {
      "name": "The Life of a Showgirl",
-     "tier": "b-side"
+     "tier": "album-track"
+    },
+    {
+     "name": "evermore",
+     "tier": "album-track"
+    },
+    {
+     "name": "THE TORTURED POETS DEPARTMENT",
+     "tier": "album-track"
     },
     {
      "name": "Speak Now",
      "tier": "b-side"
     },
     {
-     "name": "evermore",
-     "tier": "b-side"
-    },
-    {
      "name": "Taylor Swift",
      "tier": "holy-grail"
-    },
-    {
-     "name": "folklore",
-     "tier": "white-label"
-    },
-    {
-     "name": "The Cruelest Summer",
-     "tier": "white-label"
     }
    ]
   },
@@ -8815,6 +8811,10 @@
    },
    "answers": [
     {
+     "name": "Chromatica",
+     "tier": "radio-edit"
+    },
+    {
      "name": "The Fame Monster",
      "tier": "radio-edit"
     },
@@ -8823,11 +8823,11 @@
      "tier": "radio-edit"
     },
     {
-     "name": "Chromatica",
-     "tier": "radio-edit"
+     "name": "ARTPOP",
+     "tier": "staff-pick"
     },
     {
-     "name": "ARTPOP",
+     "name": "Joanne",
      "tier": "staff-pick"
     },
     {
@@ -8836,19 +8836,15 @@
     },
     {
      "name": "Harlequin",
-     "tier": "staff-pick"
+     "tier": "album-track"
     },
     {
-     "name": "Joanne",
-     "tier": "staff-pick"
+     "name": "Dawn Of Chromatica",
+     "tier": "album-track"
     },
     {
      "name": "The Fame",
      "tier": "holy-grail"
-    },
-    {
-     "name": "Dawn Of Chromatica",
-     "tier": "white-label"
     }
    ]
   },
@@ -8870,15 +8866,15 @@
      "tier": "radio-edit"
     },
     {
-     "name": "Dangerous Woman",
-     "tier": "radio-edit"
-    },
-    {
      "name": "Sweetener",
      "tier": "radio-edit"
     },
     {
-     "name": "eternal sunshine",
+     "name": "Dangerous Woman",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "My Everything",
      "tier": "staff-pick"
     },
     {
@@ -8886,20 +8882,16 @@
      "tier": "staff-pick"
     },
     {
-     "name": "My Everything",
-     "tier": "staff-pick"
+     "name": "eternal sunshine",
+     "tier": "album-track"
     },
     {
-     "name": "eternal sunshine deluxe: brighter days ahead",
-     "tier": "staff-pick"
+     "name": "Yours Truly",
+     "tier": "album-track"
     },
     {
      "name": "petal",
      "tier": "holy-grail"
-    },
-    {
-     "name": "Yours Truly",
-     "tier": "white-label"
     }
    ]
   },
@@ -8931,39 +8923,19 @@
     },
     {
      "name": "One Of The Boys",
-     "tier": "holy-grail"
+     "tier": "staff-pick"
     },
     {
      "name": "1432",
-     "tier": "staff-pick"
+     "tier": "album-track"
     },
     {
      "name": "143",
-     "tier": "staff-pick"
+     "tier": "album-track"
     },
     {
      "name": "Smile",
-     "tier": "b-side"
-    },
-    {
-     "name": "Thinking of The One That Got Away",
-     "tier": "b-side"
-    },
-    {
-     "name": "Scorpio SZN",
-     "tier": "b-side"
-    },
-    {
-     "name": "Empowered",
-     "tier": "white-label"
-    },
-    {
-     "name": "Camp Katy",
-     "tier": "white-label"
-    },
-    {
-     "name": "Cosmic Energy",
-     "tier": "white-label"
+     "tier": "holy-grail"
     }
    ]
   },

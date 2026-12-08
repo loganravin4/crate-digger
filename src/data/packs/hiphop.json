@@ -16232,24 +16232,16 @@
    },
    "answers": [
     {
-     "name": "Scorpion",
+     "name": "Views",
      "tier": "radio-edit"
     },
     {
-     "name": "Views",
+     "name": "Scorpion",
      "tier": "radio-edit"
     },
     {
      "name": "Take Care",
      "tier": "radio-edit"
-    },
-    {
-     "name": "For All The Dogs",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "Certified Lover Boy",
-     "tier": "staff-pick"
     },
     {
      "name": "More Life",
@@ -16260,23 +16252,46 @@
      "tier": "staff-pick"
     },
     {
+     "name": "Certified Lover Boy",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "For All The Dogs",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Her Loss",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Dark Lane Demo Tapes",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Honestly, Nevermind",
+     "tier": "album-track"
+    },
+    {
+     "name": "What A Time To Be Alive",
+     "tier": "album-track"
+    },
+    {
+     "name": "If You're Reading This It's Too Late",
+     "aliases": [
+      "IYRTITL"
+     ],
+     "tier": "album-track"
+    },
+    {
      "name": "ICEMAN",
      "tier": "album-track"
     },
     {
-     "name": "Honestly, Nevermind",
-     "tier": "b-side"
-    },
-    {
-     "name": "Her Loss",
-     "tier": "b-side"
-    },
-    {
-     "name": "Dark Lane Demo Tapes",
-     "tier": "b-side"
-    },
-    {
      "name": "So Far Gone",
+     "tier": "album-track"
+    },
+    {
+     "name": "Care Package",
      "tier": "b-side"
     },
     {
@@ -16284,24 +16299,12 @@
      "tier": "b-side"
     },
     {
-     "name": "What A Time To Be Alive",
+     "name": "MAID OF HONOUR",
      "tier": "b-side"
     },
     {
-     "name": "MAID OF HONOUR",
-     "tier": "holy-grail"
-    },
-    {
-     "name": "Care Package",
-     "tier": "white-label"
-    },
-    {
-     "name": "If You're Reading This It's Too Late",
-     "tier": "white-label"
-    },
-    {
      "name": "Thank Me Later",
-     "tier": "white-label"
+     "tier": "holy-grail"
     }
    ]
   },
@@ -16316,14 +16319,6 @@
    },
    "answers": [
     {
-     "name": "Graduation",
-     "tier": "radio-edit"
-    },
-    {
-     "name": "The College Dropout",
-     "tier": "radio-edit"
-    },
-    {
      "name": "My Beautiful Dark Twisted Fantasy",
      "aliases": [
       "MBDTF"
@@ -16331,7 +16326,15 @@
      "tier": "radio-edit"
     },
     {
-     "name": "808s & Heartbreak",
+     "name": "Graduation",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "The Life Of Pablo",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Yeezus",
      "tier": "staff-pick"
     },
     {
@@ -16339,28 +16342,28 @@
      "tier": "staff-pick"
     },
     {
-     "name": "The Life Of Pablo",
+     "name": "The College Dropout",
      "tier": "staff-pick"
     },
     {
-     "name": "Yeezus",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "ye",
-     "tier": "b-side"
-    },
-    {
-     "name": "Donda",
-     "tier": "holy-grail"
+     "name": "808s & Heartbreak",
+     "tier": "album-track"
     },
     {
      "name": "JESUS IS KING",
-     "tier": "white-label"
+     "tier": "album-track"
+    },
+    {
+     "name": "ye",
+     "tier": "album-track"
+    },
+    {
+     "name": "Donda",
+     "tier": "b-side"
     },
     {
      "name": "BULLY",
-     "tier": "white-label"
+     "tier": "holy-grail"
     }
    ]
   },
@@ -16383,14 +16386,6 @@
      "tier": "radio-edit"
     },
     {
-     "name": "Tha Carter IV",
-     "aliases": [
-      "the Carter IV",
-      "Tha Carter 4"
-     ],
-     "tier": "radio-edit"
-    },
-    {
      "name": "Tha Carter V",
      "aliases": [
       "the Carter V",
@@ -16403,6 +16398,14 @@
      "aliases": [
       "I Am Not A Human Being 2"
      ],
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Tha Carter IV",
+     "aliases": [
+      "the Carter IV",
+      "Tha Carter 4"
+     ],
      "tier": "staff-pick"
     },
     {
@@ -16414,12 +16417,46 @@
      "tier": "staff-pick"
     },
     {
+     "name": "Funeral",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Sorry 4 The Wait",
+     "aliases": [
+      "Sorry for The Wait"
+     ],
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Tha Block Is Hot",
+     "aliases": [
+      "the Block Is Hot"
+     ],
+     "tier": "staff-pick"
+    },
+    {
+     "name": "I Am Music",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "Trust Fund Babies",
+     "tier": "staff-pick"
+    },
+    {
+     "name": "500 Degreez",
+     "tier": "album-track"
+    },
+    {
      "name": "Tha Carter II",
      "aliases": [
       "the Carter II",
       "Tha Carter 2"
      ],
-     "tier": "staff-pick"
+     "tier": "album-track"
+    },
+    {
+     "name": "FWA",
+     "tier": "album-track"
     },
     {
      "name": "Tha Carter",
@@ -16429,18 +16466,19 @@
      "tier": "album-track"
     },
     {
-     "name": "Sorry 4 The Wait",
-     "aliases": [
-      "Sorry for The Wait"
-     ],
+     "name": "In Tune We Trust",
      "tier": "album-track"
     },
     {
-     "name": "Funeral",
+     "name": "Lights Out",
      "tier": "album-track"
     },
     {
-     "name": "I Am Music",
+     "name": "Rebirth",
+     "tier": "album-track"
+    },
+    {
+     "name": "The Leak",
      "tier": "album-track"
     },
     {
@@ -16448,37 +16486,6 @@
      "aliases": [
       "the Drought 3"
      ],
-     "tier": "b-side"
-    },
-    {
-     "name": "FWA",
-     "tier": "b-side"
-    },
-    {
-     "name": "Trust Fund Babies",
-     "tier": "b-side"
-    },
-    {
-     "name": "Tha Block Is Hot",
-     "aliases": [
-      "the Block Is Hot"
-     ],
-     "tier": "b-side"
-    },
-    {
-     "name": "Lights Out",
-     "tier": "b-side"
-    },
-    {
-     "name": "Rebirth",
-     "tier": "b-side"
-    },
-    {
-     "name": "500 Degreez",
-     "tier": "b-side"
-    },
-    {
-     "name": "The Leak",
      "tier": "b-side"
     },
     {
@@ -16490,19 +16497,15 @@
      "tier": "holy-grail"
     },
     {
-     "name": "In Tune We Trust",
-     "tier": "white-label"
+     "name": "Weezy Flow",
+     "tier": "b-side"
     },
     {
-     "name": "Weezy Flow",
+     "name": "Skateboard Weezy",
      "tier": "white-label"
     },
     {
      "name": "Weezy Workout",
-     "tier": "white-label"
-    },
-    {
-     "name": "Skateboard Weezy",
      "tier": "white-label"
     },
     {
@@ -16533,15 +16536,11 @@
      "tier": "radio-edit"
     },
     {
-     "name": "Born Sinner",
+     "name": "4 Your Eyez Only",
      "tier": "radio-edit"
     },
     {
-     "name": "The Fall-Off",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "4 Your Eyez Only",
+     "name": "Born Sinner",
      "tier": "staff-pick"
     },
     {
@@ -16549,28 +16548,28 @@
      "tier": "staff-pick"
     },
     {
-     "name": "Might Delete Later",
+     "name": "KOD",
      "tier": "staff-pick"
     },
     {
-     "name": "KOD",
-     "tier": "b-side"
+     "name": "The Fall-Off",
+     "tier": "album-track"
+    },
+    {
+     "name": "Might Delete Later",
+     "tier": "album-track"
     },
     {
      "name": "Friday Night Lights",
-     "tier": "b-side"
+     "tier": "album-track"
     },
     {
      "name": "The Warm Up",
-     "tier": "holy-grail"
-    },
-    {
-     "name": "Birthday Blizzard ‘26",
-     "tier": "white-label"
+     "tier": "b-side"
     },
     {
      "name": "The Come Up Mixtape Vol. 1",
-     "tier": "white-label"
+     "tier": "holy-grail"
     }
    ]
   },

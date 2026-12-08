@@ -8789,11 +8789,11 @@
      "tier": "radio-edit"
     },
     {
-     "name": "X&Y",
+     "name": "Parachutes",
      "tier": "staff-pick"
     },
     {
-     "name": "Parachutes",
+     "name": "X&Y",
      "tier": "staff-pick"
     },
     {
@@ -8805,31 +8805,23 @@
      "aliases": [
       "Viva La Vida"
      ],
-     "tier": "staff-pick"
-    },
-    {
-     "name": "Moon Music",
-     "tier": "b-side"
+     "tier": "album-track"
     },
     {
      "name": "Music Of The Spheres",
-     "tier": "b-side"
+     "tier": "album-track"
     },
     {
      "name": "Everyday Life",
+     "tier": "album-track"
+    },
+    {
+     "name": "Moon Music",
      "tier": "holy-grail"
     },
     {
      "name": "Kaleidoscope EP",
-     "tier": "white-label"
-    },
-    {
-     "name": "The Blue Room",
-     "tier": "white-label"
-    },
-    {
-     "name": "Prospekt's March",
-     "tier": "white-label"
+     "tier": "b-side"
     }
    ]
   },
@@ -8844,10 +8836,6 @@
    },
    "answers": [
     {
-     "name": "Minutes to Midnight",
-     "tier": "radio-edit"
-    },
-    {
      "name": "Meteora",
      "tier": "radio-edit"
     },
@@ -8856,15 +8844,11 @@
      "tier": "radio-edit"
     },
     {
+     "name": "Minutes to Midnight",
+     "tier": "radio-edit"
+    },
+    {
      "name": "LIVING THINGS",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "From Zero",
-     "tier": "staff-pick"
-    },
-    {
-     "name": "Papercuts",
      "tier": "staff-pick"
     },
     {
@@ -8872,20 +8856,28 @@
      "tier": "staff-pick"
     },
     {
+     "name": "From Zero",
+     "tier": "staff-pick"
+    },
+    {
      "name": "The Hunting Party",
-     "tier": "b-side"
+     "tier": "album-track"
+    },
+    {
+     "name": "Papercuts",
+     "tier": "album-track"
     },
     {
      "name": "RECHARGED",
-     "tier": "b-side"
+     "tier": "album-track"
     },
     {
      "name": "Reanimation",
-     "tier": "holy-grail"
+     "tier": "b-side"
     },
     {
      "name": "A Thousand Suns",
-     "tier": "white-label"
+     "tier": "holy-grail"
     }
    ]
   },
@@ -8900,23 +8892,19 @@
    },
    "answers": [
     {
-     "name": "I AM...SASHA FIERCE",
-     "tier": "radio-edit"
-    },
-    {
-     "name": "Dangerously In Love",
-     "tier": "radio-edit"
-    },
-    {
      "name": "BEYONCÉ",
      "tier": "radio-edit"
     },
     {
-     "name": "RENAISSANCE",
-     "tier": "staff-pick"
+     "name": "I AM...SASHA FIERCE",
+     "tier": "radio-edit"
     },
     {
-     "name": "B'Day",
+     "name": "RENAISSANCE",
+     "tier": "radio-edit"
+    },
+    {
+     "name": "Dangerously In Love",
      "tier": "staff-pick"
     },
     {
@@ -8924,16 +8912,20 @@
      "tier": "staff-pick"
     },
     {
-     "name": "Lemonade",
+     "name": "B'Day",
      "tier": "staff-pick"
+    },
+    {
+     "name": "Lemonade",
+     "tier": "album-track"
+    },
+    {
+     "name": "COWBOY CARTER",
+     "tier": "album-track"
     },
     {
      "name": "The Lion King: The Gift",
      "tier": "holy-grail"
-    },
-    {
-     "name": "COWBOY CARTER",
-     "tier": "white-label"
     }
    ]
   },
