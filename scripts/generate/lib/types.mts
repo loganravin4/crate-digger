@@ -1,7 +1,8 @@
 // Shapes shared by the pipeline scripts, plus the pack list. Type imports are stripped when Node runs these files.
+import type { Check } from "../../../src/data/types.ts";
 import type { TierId } from "../../../src/lib/tiers.ts";
 
-export type { TierId };
+export type { Check, TierId };
 export type Pack = "general" | "hiphop" | "pop";
 export const PACK_IDS: Pack[] = ["general", "hiphop", "pop"];
 
@@ -15,6 +16,8 @@ export type Subject = {
   size: number;
   /** Fixed packs, skipping the Wikidata lookup. */
   packs?: Pack[];
+  /** The act's Deezer artist id, for catalog templates. */
+  deezerId?: number;
 };
 
 /** A question shape: where its subjects and answers come from, and how it reads. */
@@ -31,7 +34,14 @@ export type Template = {
   genreOnly?: boolean;
   text(subject: Subject, pack: Pack): string;
   rule?: string;
-  answers(subject: Subject): Promise<string[]>;
+  /** How the server judges a guess missing from the list. */
+  check?(subject: Subject): Check;
+  /** Wikipedia titles, ranked by pageviews. */
+  answers?(subject: Subject): Promise<string[]>;
+  /** Or answers already ranked by the catalog (views is the Deezer rank or chart score), most first. */
+  ranked?(subject: Subject): Promise<{ name: string; views: number; fits: boolean }[]>;
+  /** Least popularity a Holy Grail needs, on the ranked scale. */
+  grailFloor?: number;
 };
 
 /** An answer as the generator writes it: the game's Answer plus review fields. */
@@ -54,6 +64,7 @@ export type GenPrompt = {
   text: string;
   known: number;
   rule?: string;
+  check?: Check;
   answers: GenAnswer[];
   grailCandidates: string[];
   fails: string[];

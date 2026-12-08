@@ -5,6 +5,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { TIER_IDS, type TierId } from "@/lib/tiers";
 import { drawResultCover, rng, type Fonts } from "./covers";
+import { requireGpu } from "./gl";
 
 /**
  * Results: the records you pulled today, standing face-out on a lit shelf in the order
@@ -37,6 +38,7 @@ export class ShelfEngine {
       text: css.getPropertyValue("--font-franklin").trim() || "sans-serif",
     };
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    requireGpu(this.renderer);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;

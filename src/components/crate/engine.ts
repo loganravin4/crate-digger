@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { TIER_IDS, type TierId } from "@/lib/tiers";
 import { drawCover, drawDivider, drawGlow, drawPackCover, drawResultCover, FIELDS, rng, type Fonts } from "./covers";
+import { requireGpu } from "./gl";
 
 /**
  * The crate: a lit wooden crate of record sleeves seen from where a digger stands.
@@ -48,6 +49,9 @@ const REST = -0.2; // leaning back on the sleeves behind
 const FLIPPED = 0.62; // pushed forward toward the digger
 const SLEEVE = 1;
 const THICK = 0.014;
+// Brightness of the pulled sleeve's unlit cover: in the crate, then held up to the digger.
+const PULL_DIM = 0.3;
+const PULL_LIT = 0.8;
 
 const ease = {
   inOut: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
@@ -106,6 +110,7 @@ export class CrateEngine {
       text: css.getPropertyValue("--font-franklin").trim() || "sans-serif",
     };
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    requireGpu(this.renderer);
     this.lite = window.innerWidth < 768 || (navigator.hardwareConcurrency ?? 8) <= 4;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -537,12 +542,12 @@ export class CrateEngine {
     tex.anisotropy = 8;
     this.resultTexture?.dispose();
     this.resultTexture = tex;
-    const mats = slot.mesh.material as THREE.MeshStandardMaterial[];
-    slot.mesh.userData.originalMap = mats[4].map;
-    mats[4] = mats[4].clone();
-    mats[4].map = tex;
-    mats[4].needsUpdate = true;
-    slot.mesh.material = mats;
+    const mats = slot.mesh.material as THREE.Material[];
+    slot.mesh.userData.originalFront = mats[4];
+    // Unlit: under the lamp a lit sleeve blew out to a white glare. It brightens from the crate's
+    // shadow as it rises (see tick), and stays under the bloom threshold.
+    mats[4] = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color().setScalar(PULL_DIM) });
+    slot.mesh.material = [...mats];
     this.pull = { slot, start: 0, done: false, tier, onLand: cb.onLand };
   }
 
@@ -558,8 +563,13 @@ export class CrateEngine {
   private resetPulled() {
     if (!this.pull) return;
     const { slot } = this.pull;
-    const mats = slot.mesh.material as THREE.MeshStandardMaterial[];
-    if (slot.mesh.userData.originalMap) mats[4].map = slot.mesh.userData.originalMap;
+    const mats = slot.mesh.material as THREE.Material[];
+    if (slot.mesh.userData.originalFront) {
+      mats[4].dispose();
+      mats[4] = slot.mesh.userData.originalFront;
+      slot.mesh.material = [...mats];
+      slot.mesh.userData.originalFront = undefined;
+    }
     slot.group.position.set(slot.group.position.x, 0.04, slot.z);
     slot.group.scale.setScalar(1);
     slot.group.rotation.set(slot.angle, 0, 0);
@@ -646,9 +656,11 @@ export class CrateEngine {
       s.group.rotation.x = s.angle + (face - s.angle) * ease.out(t);
       s.group.rotation.y = p.tier === "b-side" ? Math.PI * 2 * ease.inOut(Math.min(1, t * 1.15)) : (1 - ease.out(t)) * 0.4;
       s.group.scale.setScalar(1);
+      const front = (s.mesh.material as THREE.Material[])[4];
+      if (front instanceof THREE.MeshBasicMaterial) front.color.setScalar(PULL_DIM + (PULL_LIT - PULL_DIM) * ease.out(t));
       if (p.tier === "holy-grail") {
         this.gold.position.set(0, s.group.position.y + 0.6, s.group.position.z + 0.7);
-        this.gold.intensity = 6 * ease.out(t) + Math.sin(now / 300) * 0.6;
+        this.gold.intensity = 1.6 * ease.out(t) + Math.sin(now / 300) * 0.2;
         const dm = this.dust.material as THREE.PointsMaterial;
         dm.opacity = 0.9 * ease.out(t);
         this.dust.position.set(0, 0.2, s.group.position.z);

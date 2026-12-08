@@ -59,3 +59,27 @@ create table if not exists guesses (
   created_at timestamptz not null default now(),
   primary key (prompt_id, device, day)
 );
+
+-- How /api/judge checks guesses outside the list (the game's Check, null for "open"). Read through
+-- to_jsonb(p) so the site works before this column exists.
+alter table prompts add column if not exists check_spec jsonb;
+
+-- /api/judge verdicts for guesses outside a prompt's list, one per normalized guess. Correct rows
+-- are answers the list is missing: harvest name and tier (source says who vouched) into the packs.
+-- No foreign key: curated prompts are judged straight from the pack files.
+create table if not exists verdicts (
+  prompt_id text not null,
+  guess text not null,
+  verdict text not null check (verdict in ('correct', 'wrong')),
+  name text,
+  tier text,
+  aliases text[] not null default '{}',
+  reason text,
+  source text not null check (source in ('list', 'catalog', 'llm')),
+  example text,
+  hits int not null default 1,
+  created_at timestamptz not null default now(),
+  primary key (prompt_id, guess)
+);
+
+create index if not exists verdicts_correct_idx on verdicts (prompt_id) where verdict = 'correct';

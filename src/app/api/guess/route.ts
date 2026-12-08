@@ -41,7 +41,9 @@ export async function POST(req: NextRequest) {
         -- Only prompts whose answers are already public (curated, or dealt up to tomorrow), so this
         -- can't be used to test answers against queued prompts.
         and (p.source = 'curated' or exists (select 1 from deals d where p.id = any (d.prompt_ids) and d.date <= (now() at time zone 'utc')::date + 1))
-        and (${matched}::text is null or p.answers @> jsonb_build_array(jsonb_build_object('name', ${matched}::text)))
+        -- A landed answer is on the list, or one /api/judge accepted for this prompt.
+        and (${matched}::text is null or p.answers @> jsonb_build_array(jsonb_build_object('name', ${matched}::text))
+          or exists (select 1 from verdicts v where v.prompt_id = p.id and v.verdict = 'correct' and v.name = ${matched}::text))
     ), added as (
       insert into guesses (prompt_id, device, day, matched, misses)
       select id, ${device}, ${day}::date, ${matched}, ${misses}::text[] from prompt

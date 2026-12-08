@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Phase 1 prompt generator: templates over Wikipedia categories, tiered by pageviews, gated.
+// Phase 1 prompt generator: templates over Deezer and Billboard year-end charts (or Wikipedia
+// categories ranked by pageviews), tiered, gated.
 //
 //   node scripts/generate/generate.mts [--per 4] [--pack hiphop] [--template songs-by]
 //
@@ -10,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { stats } from "./lib/http.mts";
+import { autoAliases, deezerStats } from "./lib/catalog.mts";
 import { articleSignals, display, normalize, subjectFacts } from "./lib/wiki.mts";
 import { TEMPLATES } from "./templates.mts";
 import { assignTiers, gate, KNOWN_VIEWS } from "./tier.mts";
@@ -98,7 +100,43 @@ function sameName(alias: string, name: string): boolean {
 
 type Ranked = { name: string; title: string; views: number; score: number; fits: boolean; aliases?: string[] };
 
+/** A catalog template's answers come ranked already: tier them, add obvious spellings, gate. */
+async function buildRanked(tpl: Template, subject: Subject, pack: Pack): Promise<GenPrompt> {
+  const subjectKey = normalize(subject.name);
+  const list = (await tpl.ranked!(subject)).filter((a) => normalize(a.name) && normalize(a.name) !== subjectKey && !OFFENSIVE.test(a.name));
+  const id = promptId(pack, tpl, subject);
+  const known = tpl.known ?? KNOWN_VIEWS;
+  const { answers, grailCandidates } = assignTiers(id, list, known, { grailFloor: tpl.grailFloor });
+  const taken = new Set(answers.map((a) => normalize(a.name)));
+  const prompt: GenPrompt = {
+    id,
+    pack,
+    template: tpl.id,
+    subject: subject.name,
+    text: tpl.text(subject, pack),
+    known,
+    ...(tpl.rule ? { rule: tpl.rule } : {}),
+    ...(tpl.check ? { check: tpl.check(subject) } : {}),
+    answers: answers.map((a, i) => {
+      const aliases = (i < ALIASES_FOR ? autoAliases(a.name) : []).filter((x) => !taken.has(normalize(x)) && taken.add(normalize(x)));
+      return {
+        name: a.name,
+        ...(aliases.length ? { aliases } : {}),
+        tier: a.tier,
+        ...(a.tier === "white-label" ? { tail: true } : {}),
+        views: a.views,
+      };
+    }),
+    grailCandidates,
+    fails: [],
+  };
+  prompt.fails = gate(prompt);
+  return prompt;
+}
+
 async function build(tpl: Template, subject: Subject, pack: Pack): Promise<GenPrompt> {
+  if (tpl.ranked) return buildRanked(tpl, subject, pack);
+  if (!tpl.answers) throw new Error(`${tpl.id} has no answers()`);
   let titles = [...new Set(await tpl.answers(subject))];
   if (tpl.genreOnly && pack !== "general") {
     const facts = await subjectFacts(titles);
@@ -199,13 +237,13 @@ const labDir = path.join(root, "public/lab");
 fs.mkdirSync(labDir, { recursive: true });
 for (const [pack, list] of Object.entries(results)) {
   fs.writeFileSync(path.join(outDir, `${pack}.json`), JSON.stringify(list, null, 1) + "\n");
-  const playable = list.filter((p) => !p.fails.length).map(({ id, text, rule, answers }) => ({ id, text, ...(rule ? { rule } : {}), answers }));
+  const playable = list.filter((p) => !p.fails.length).map(({ id, text, rule, check, answers }) => ({ id, text, ...(rule ? { rule } : {}), ...(check ? { check } : {}), answers }));
   fs.writeFileSync(path.join(labDir, `${pack}.json`), JSON.stringify(playable) + "\n");
 }
 
 // A page to read by eye: what a player would see, and why anything was rejected.
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
-const lines = ["# Generated prompts", "", `Well-known means ${fmt(KNOWN_VIEWS)}+ Wikipedia views in 60 days (songs: 4k).`, ""];
+const lines = ["# Generated prompts", "", "Numbers are each template's popularity scale: Deezer rank for songs, chart score (101 minus position) for year-end hits.", ""];
 for (const [pack, list] of Object.entries(results)) {
   lines.push(`## ${pack} (${list.filter((p) => !p.fails.length).length} pass / ${list.length})`, "");
   for (const p of list) {
@@ -222,4 +260,4 @@ for (const [pack, list] of Object.entries(results)) {
   }
 }
 fs.writeFileSync(path.join(outDir, "review.md"), lines.join("\n"));
-log(`\nDone. ${stats.network} requests, ${stats.cached} from cache. See scripts/generate/out/review.md`);
+log(`\nDone. ${stats.network} Wikipedia and ${deezerStats.network} Deezer requests (${stats.cached + deezerStats.cached} cached). See scripts/generate/out/review.md`);

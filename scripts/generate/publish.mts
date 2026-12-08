@@ -17,7 +17,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { neon } from "@neondatabase/serverless";
 import { day, lockedIds, lockedThrough, schedule, type Deal, type Dealable } from "./lib/schedule.mts";
-import { PACK_IDS, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
+import { PACK_IDS, type Check, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({
   options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, "allow-unpolished": { type: "boolean" } },
@@ -60,7 +60,7 @@ if (sql && !DRY) {
 // The game's Answer shape only; review fields (views, misfit) stay local.
 type Answer = Pick<GenAnswer, "name" | "aliases" | "tier" | "quip" | "tail">;
 /** A curated prompt as stored in src/data/packs/<pack>.json. */
-type CuratedPrompt = { id: string; text: string; rule?: string; answers: Answer[]; template?: undefined; subject?: undefined };
+type CuratedPrompt = { id: string; text: string; rule?: string; check?: Check; answers: Answer[]; template?: undefined; subject?: undefined };
 
 const clean = (a: Answer) => ({
   name: a.name,
@@ -78,6 +78,8 @@ const row = (p: CuratedPrompt | GenPrompt, pack: Pack, source: "curated" | "gene
   text: p.text,
   rule: p.rule ?? null,
   answers: p.answers.map(clean),
+  // How /api/judge checks a guess off the list; missing means "open".
+  check_spec: p.check ?? null,
 });
 
 const local: (ReturnType<typeof row> & { status?: string })[] = [];
@@ -102,11 +104,14 @@ if (sql && !DRY) {
   // One statement per batch: the rows go in as a JSON array and Postgres unpacks them.
   for (let i = 0; i < upload.length; i += 100) {
     await sql.query(
-      `insert into prompts (id, pack, source, template, subject, text, rule, answers)
-       select id, pack, source, template, subject, text, rule, answers
-       from jsonb_to_recordset($1::jsonb) as r(id text, pack text, source text, template text, subject text, text text, rule text, answers jsonb)
+      `insert into prompts (id, pack, source, template, subject, text, rule, answers, check_spec)
+       select id, pack, source, template, subject, text, rule, answers, check_spec
+       from jsonb_to_recordset($1::jsonb) as r(id text, pack text, source text, template text, subject text, text text, rule text, answers jsonb, check_spec jsonb)
        on conflict (id) do update set pack = excluded.pack, source = excluded.source, template = excluded.template,
-         subject = excluded.subject, text = excluded.text, rule = excluded.rule, answers = excluded.answers`,
+         subject = excluded.subject, text = excluded.text, rule = excluded.rule, answers = excluded.answers, check_spec = excluded.check_spec,
+         -- Curated rows come only from the current packs: one that's back in a pack is live again.
+         status = case when excluded.source = 'curated' then 'queued' else prompts.status end,
+         retired_at = case when excluded.source = 'curated' then null else prompts.retired_at end`,
       [JSON.stringify(upload.slice(i, i + 100))],
     );
   }
