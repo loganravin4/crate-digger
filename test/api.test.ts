@@ -76,6 +76,13 @@ describe("POST /api/guess", () => {
     expect(await sql`select count(*)::int as n from guesses`).toEqual([{ n: 0 }]);
   });
 
+  it("accepts an answer the judge confirmed for this prompt", async () => {
+    await sql`insert into verdicts (prompt_id, guess, verdict, name, tier, source) values ('curated-1', 'hugme', 'correct', 'Hug Me', 'b-side', 'catalog')`;
+    expect((await guess({ matched: "Hug Me" })).status).toBe(200);
+    await sql`insert into verdicts (prompt_id, guess, verdict, reason, source) values ('curated-1', 'folklore', 'wrong', 'Album', 'catalog')`;
+    expect((await guess({ matched: "folklore", device: "device-0002" })).status).toBe(404);
+  });
+
   it("won't confirm answers for prompts that aren't public yet", async () => {
     await addPrompt(sql, { id: "queued" });
     await addPrompt(sql, { id: "dealt-later" });
