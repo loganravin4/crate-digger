@@ -9,6 +9,7 @@ vi.mock("@neondatabase/serverless", () => ({ neon: () => sql }));
 const { GET: getDeal } = await import("@/app/api/deal/[pack]/route");
 const { POST: postGuess } = await import("@/app/api/guess/route");
 const { POST: postReport } = await import("@/app/api/report/route");
+const { GET: getHealth } = await import("@/app/api/health/route");
 
 beforeEach(async () => {
   process.env.DATABASE_URL = "postgres://test";
@@ -161,5 +162,40 @@ describe("POST /api/report", () => {
     expect((await report("Bad Id!", "device-0001")).status).toBe(400);
     expect((await report("ok", "short")).status).toBe(400);
     expect((await post(postReport, "not json")).status).toBe(400);
+  });
+});
+
+describe("GET /api/health", () => {
+  // Seven live curated prompts per pack, and a deal today and tomorrow.
+  async function stock(skip?: { pack: string; day: number }) {
+    for (const pack of ["general", "hiphop", "pop"]) {
+      for (let i = 0; i < 7; i++) await addPrompt(sql, { id: `${pack}-c-${i}`, pack, source: "curated" });
+      for (const d of [0, 1]) if (!(skip?.pack === pack && skip.day === d)) await addDeal(sql, utcDay(d), `${pack}-c-0`, pack);
+    }
+  }
+
+  it("is healthy when every pack can deal today and tomorrow", async () => {
+    await stock();
+    const res = await getHealth();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, problems: [], packs: { pop: { prompts: 7, today: true, tomorrow: true } } });
+  });
+
+  it("names a missing deal", async () => {
+    await stock({ pack: "hiphop", day: 1 });
+    const res = await getHealth();
+    expect(res.status).toBe(503);
+    expect((await res.json()).problems).toEqual(["hiphop: no deal tomorrow"]);
+  });
+
+  it("names a pack too thin to deal", async () => {
+    await stock();
+    await sql`update prompts set status = 'retired' where id = 'pop-c-6'`;
+    expect((await (await getHealth()).json()).problems).toEqual(["pop: only 6 live prompts"]);
+  });
+
+  it("fails without a database", async () => {
+    delete process.env.DATABASE_URL;
+    expect((await getHealth()).status).toBe(503);
   });
 });

@@ -19,6 +19,7 @@ import type { Answer, Check, Prompt } from "../../src/data/types.ts";
 import { artistReleases, type Release, artistSongs, autoAliases, cleanTitle, deezerStats, resolveArtist, yearEndHits } from "./lib/catalog.mts";
 import { openDb, writeCurated } from "./lib/db.mts";
 import { packProblems } from "./lib/validate.mts";
+import { applyOverrides } from "./lib/overrides.mts";
 import { normalize } from "./lib/wiki.mts";
 import { assignTiers } from "./tier.mts";
 import { PACK_IDS, type Pack, type TierId } from "./lib/types.mts";
@@ -333,7 +334,7 @@ for (const pack of packs) {
     const b = await build(pack, spec);
     if (!b) continue;
     log(b.note);
-    prompts.push(b.prompt);
+    prompts.push(applyOverrides(b.prompt));
     if (b.tail.length) tails.set(b.prompt.id, b.tail);
   }
   if (opt.only) continue; // a spot check writes nothing

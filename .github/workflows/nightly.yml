@@ -50,6 +50,7 @@ jobs:
 
       # Each step has its own limit, so a stuck one can't use up the job and skip publishing.
       - name: Generate prompts
+        id: generate
         continue-on-error: true
         timeout-minutes: 90
         run: node scripts/generate/generate.mts --per 3
@@ -57,6 +58,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Language pass
+        id: polish
         continue-on-error: true
         timeout-minutes: 60
         run: node scripts/generate/polish.mts --minutes 45
@@ -65,6 +67,7 @@ jobs:
 
       # Plays and fan counts drift; a weekly rebuild keeps tiers current. Deals up to tomorrow are held.
       - name: Refresh curated packs from Deezer
+        id: refresh
         if: ${{ inputs.refresh || github.event_name == 'schedule' }}
         continue-on-error: true
         timeout-minutes: 90
@@ -77,6 +80,7 @@ jobs:
 
       # After the refresh, so answers a rebuild dropped come back the same night.
       - name: Harvest judged answers
+        id: harvest
         continue-on-error: true
         timeout-minutes: 10
         run: node scripts/generate/harvest.mts
@@ -89,6 +93,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Guess report
+        id: guesses
         continue-on-error: true
         run: node scripts/generate/guesses.mts
         env:
@@ -106,3 +111,19 @@ jobs:
             echo "## Player misses"
             grep -B6 '^Missed by' scripts/generate/out/guesses.md 2>/dev/null | grep -E '^(## |Missed by)' || echo "None yet"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The steps above may fail without stopping the schedule, but a failure still turns the run red,
+      # so GitHub emails about it instead of it hiding in a green run.
+      - name: Fail if any step failed
+        if: always()
+        env:
+          GENERATE: ${{ steps.generate.outcome }}
+          POLISH: ${{ steps.polish.outcome }}
+          REFRESH: ${{ steps.refresh.outcome }}
+          HARVEST: ${{ steps.harvest.outcome }}
+          GUESSES: ${{ steps.guesses.outcome }}
+        run: |
+          failed=""
+          for s in GENERATE POLISH REFRESH HARVEST GUESSES; do [ "${!s}" = "failure" ] && failed="$failed $s"; done
+          if [ -n "$failed" ]; then echo "::error::Failed steps:$failed"; exit 1; fi
+          echo "Every step passed."
