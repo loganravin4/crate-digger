@@ -8,7 +8,8 @@ import { wiki } from "./http.mts";
 import { normalize } from "./wiki.mts";
 
 const CACHE = path.resolve(import.meta.dirname, "../.cache/deezer");
-const TTL_MS = 14 * 24 * 3600 * 1000;
+// DEEZER_CACHE_DAYS shortens it: the weekly refresh sets 6, so plays and fan counts are this week's.
+const TTL_MS = Number(process.env.DEEZER_CACHE_DAYS || 14) * 24 * 3600 * 1000;
 const GAP_MS = 120;
 fs.mkdirSync(CACHE, { recursive: true });
 
