@@ -1,5 +1,6 @@
-# Every night: generate new prompts, run the language pass, publish them, and keep 30 days of
-# deals queued per pack. Generation or the language pass can fail (Wikipedia rate limits, a busy
+# Every night: generate new prompts, run the language pass, add answers the judge confirmed, publish,
+# and keep 30 days of deals queued per pack. Mondays (or a manual run with "refresh") first rebuild
+# the curated packs from this week's Deezer plays. Generation or the language pass can fail (Wikipedia rate limits, a busy
 # model) without stopping the schedule: the publish step still tops up deals from the pool.
 #
 # Secrets (Settings → Secrets and variables → Actions): DATABASE_URL, GEMINI_API_KEY. Each is set only on
@@ -11,6 +12,11 @@ on:
   schedule:
     - cron: "17 6 * * *" # 06:17 UTC, after midnight across the US
   workflow_dispatch:
+    inputs:
+      refresh:
+        description: Rebuild the curated packs from Deezer first
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,6 +63,26 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
+      # Plays and fan counts drift; a weekly rebuild keeps tiers current. Deals up to tomorrow are held.
+      - name: Refresh curated packs from Deezer
+        if: ${{ inputs.refresh || github.event_name == 'schedule' }}
+        continue-on-error: true
+        timeout-minutes: 90
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" != "1" ]; then echo "Not Monday"; exit 0; fi
+          node scripts/generate/deezer.mts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEEZER_CACHE_DAYS: "6"
+
+      # After the refresh, so answers a rebuild dropped come back the same night.
+      - name: Harvest judged answers
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node scripts/generate/harvest.mts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
       - name: Publish and schedule
         run: node scripts/generate/publish.mts
         env:
@@ -76,6 +102,7 @@ jobs:
             sed -n '/^## /p' scripts/generate/out/review.md 2>/dev/null || echo "No generator output"
             echo "## Language pass"
             grep -E '^### ' scripts/generate/out/polish-review.md 2>/dev/null || echo "No language pass output"
+            cat scripts/generate/out/harvest.md 2>/dev/null || printf '## Harvested answers\nNo harvest output\n'
             echo "## Player misses"
             grep -B6 '^Missed by' scripts/generate/out/guesses.md 2>/dev/null | grep -E '^(## |Missed by)' || echo "None yet"
           } >> "$GITHUB_STEP_SUMMARY"

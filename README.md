@@ -17,7 +17,7 @@ npm run build && npm run lint
 
 ## Answer judge and model keys
 
-Guesses that aren't in a prompt's list go to `POST /api/judge`: a Deezer catalog check by the prompt's `check` (no key needed), then a model shown free Wikipedia and Deezer search results for the guess (`src/lib/judge/evidence.ts`). Accepted answers score Staff Pick to White Label and are saved in the `verdicts` table (`db/schema.sql`) for harvesting into the prompts. Without any model key the judge still runs the catalog check and answers "unsure" otherwise.
+Guesses that aren't in a prompt's list go to `POST /api/judge`: a Deezer catalog check by the prompt's `check` (no key needed), then a model shown free Wikipedia and Deezer search results for the guess (`src/lib/judge/evidence.ts`). Accepted answers score Staff Pick to White Label and are saved in the `verdicts` table (`db/schema.sql`). Each night `scripts/generate/harvest.mts` adds them to their prompts' lists (a Deezer-backed one after one ask, a model's after two), so the next player is matched at once. On Mondays the nightly job first rebuilds the curated packs from that week's Deezer plays (`DEEZER_CACHE_DAYS=6`); run it by hand with the workflow's "refresh" option. Without any model key the judge still runs the catalog check and answers "unsure" otherwise.
 
 Model providers (`src/lib/llm/`, also used by `scripts/generate/polish.mts`), tried in order and skipped when their keys are missing:
 
