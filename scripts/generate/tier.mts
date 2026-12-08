@@ -16,8 +16,14 @@ type Ranked = { name: string; views: number; fits?: boolean };
  * answers: sorted by views, most first.
  * Radio Edit is the obvious handful, then bands by rank. One Holy Grail from the bottom quarter.
  * known: the views that make an answer well-known for this template; the grail floor scales with it.
+ * grailFloor: the least popularity a Holy Grail needs, for scales other than pageviews (Deezer rank).
  */
-export function assignTiers<A extends Ranked>(id: string, answers: A[], known = KNOWN_VIEWS): { answers: (A & { tier: TierId })[]; grailCandidates: string[] } {
+export function assignTiers<A extends Ranked>(
+  id: string,
+  answers: A[],
+  known = KNOWN_VIEWS,
+  { grailFloor = Math.max(50, Math.round(known / 50)) }: { grailFloor?: number } = {},
+): { answers: (A & { tier: TierId })[]; grailCandidates: string[] } {
   const n = answers.length;
   const radio = Math.max(3, Math.min(8, Math.round(n * 0.06)));
   const staff = radio + Math.max(4, Math.min(14, Math.round(n * 0.1)));
@@ -28,9 +34,8 @@ export function assignTiers<A extends Ranked>(id: string, answers: A[], known = 
     tier: (i < radio ? "radio-edit" : i < staff ? "staff-pick" : i < album ? "album-track" : i < bside ? "b-side" : "white-label") as TierId,
   }));
 
-  // Grail candidates: bottom quarter, but a real article people do visit, and a name worth typing.
+  // Grail candidates: bottom quarter, but something people do play or visit, and a name worth typing.
   const floor = Math.floor(n * 0.75);
-  const grailFloor = Math.max(50, Math.round(known / 50));
   const pool = tiered.slice(floor).filter((a) => a.fits !== false && a.views >= grailFloor && a.name.length >= 3 && !/^\d+$/.test(a.name));
   const rand = seeded(id);
   const candidates: typeof tiered = [];

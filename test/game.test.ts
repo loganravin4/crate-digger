@@ -80,10 +80,6 @@ describe("scoring", () => {
   });
 });
 
-// Known exception, awaiting a decision: Country Hall of Fame has Vernon Dalhart and DeFord Bailey,
-// both with grail quips. Pick one (and drop this) or keep both on purpose.
-const TWO_GRAILS = new Set(["general-18"]);
-
 // The curated packs ship in the bundle and are the fallback when the database is down.
 describe.each([
   ["general", general],
@@ -100,9 +96,14 @@ describe.each([
 
   it.each(prompts.map((p) => [p.id, p] as const))("%s has valid tiers, one holy grail, and no answers that collide", (_, p) => {
     expect(p.answers.every((a) => isTier(a.tier))).toBe(true);
-    expect(p.answers.filter((a) => a.tier === "holy-grail")).toHaveLength(TWO_GRAILS.has(p.id) ? 2 : 1);
+    expect(p.answers.filter((a) => a.tier === "holy-grail")).toHaveLength(1);
     const keys = p.answers.map((a) => normalize(a.name));
     expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+  });
+
+  it.each(prompts.map((p) => [p.id, p] as const))("%s says how a guess off the list is checked", (_, p) => {
+    expect(["artist-track", "artist-album", "year-track", "open"]).toContain(p.check?.kind);
+    if (p.check?.kind === "artist-track" || p.check?.kind === "artist-album") expect(p.check.artistId).toBeGreaterThan(0);
   });
 
   it("deals seven different prompts, the same ones all day", () => {
