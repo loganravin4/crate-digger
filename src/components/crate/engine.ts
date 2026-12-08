@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { TIER_IDS, type TierId } from "@/lib/tiers";
 import { drawCover, drawDivider, drawGlow, drawPackCover, drawResultCover, FIELDS, rng, type Fonts } from "./covers";
+import { requireGpu } from "./gl";
 
 /**
  * The crate: a lit wooden crate of record sleeves seen from where a digger stands.
@@ -106,6 +107,7 @@ export class CrateEngine {
       text: css.getPropertyValue("--font-franklin").trim() || "sans-serif",
     };
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    requireGpu(this.renderer);
     this.lite = window.innerWidth < 768 || (navigator.hardwareConcurrency ?? 8) <= 4;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;

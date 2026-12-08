@@ -13,9 +13,6 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",
-    // CI runners have no GPU: WebGL falls back to CPU rendering, and the crate scene starves the page
-    // until actions time out. There the game runs on its no-WebGL fallback; locally it uses the GPU.
-    ...(process.env.CI ? { launchOptions: { args: ["--disable-3d-apis"] } } : {}),
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
