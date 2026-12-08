@@ -1,0 +1,36 @@
+# Every hour: is the live site able to deal? Fails (and GitHub emails whoever last edited this
+# schedule) when /api/health reports a problem or a play page shows the "being restocked" fallback.
+# Reads public pages only; no secrets.
+
+name: Health
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SITE: https://crate-digger-mauve.vercel.app
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Prompts and deals
+        run: |
+          body=$(curl -sS --retry 2 --retry-all-errors --max-time 30 -w '\n%{http_code}' "$SITE/api/health")
+          code=$(echo "$body" | tail -n1)
+          echo "$body" | sed '$d' | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != "200" ]; then echo "::error::/api/health returned $code"; exit 1; fi
+
+      - name: Play pages
+        run: |
+          for pack in general hiphop pop; do
+            page=$(curl -sS --retry 2 --retry-all-errors --max-time 30 "$SITE/play/$pack")
+            if echo "$page" | grep -q "being restocked"; then echo "::error::/play/$pack shows the restocking page"; exit 1; fi
+          done
+          echo "All play pages deal."
