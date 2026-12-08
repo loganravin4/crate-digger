@@ -13,12 +13,28 @@ export type Answer = {
   tail?: true;
 };
 
+/**
+ * How the server judges a guess that isn't in `answers` (see /api/judge). A catalog check looks the
+ * guess up on Deezer; anything else goes to a language model with web grounding.
+ */
+export type Check =
+  /** Any track by this Deezer artist (lead or featured). */
+  | { kind: "artist-track"; artistId: number; artist: string }
+  /** Any album or EP by this Deezer artist. */
+  | { kind: "artist-album"; artistId: number; artist: string }
+  /** Any track released in this year. */
+  | { kind: "year-track"; year: number }
+  /** No catalog fits (members of a group, artists from a city): ask a model. */
+  | { kind: "open" };
+
 export type Prompt = {
   id: string;
   /** Imperative prompt shown to the player, e.g. "Name a song by Prince". */
   text: string;
   /** Short clarifier of what counts, e.g. "Solo albums only". Optional. */
   rule?: string;
+  /** How a guess outside the list gets checked. Missing means "open". */
+  check?: Check;
   answers: Answer[];
 };
 
