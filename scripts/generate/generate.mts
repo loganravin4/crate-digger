@@ -28,10 +28,8 @@ const root = path.resolve(import.meta.dirname, "../..");
 const outDir = path.join(import.meta.dirname, "out");
 fs.mkdirSync(outDir, { recursive: true });
 
-// Hand-made prompts already cover these; don't generate them again.
-const curated = new Set(
-  PACK_IDS.flatMap((id) => (JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${id}.json`), "utf8")).prompts as { text: string }[]).map((p) => normalize(p.text))),
-);
+// Curated prompts already cover these (filled in from the database below); don't generate them again.
+const curated = new Set<string>();
 
 const slug = (s: string) => normalize(s).slice(0, 40);
 const log = (...a: unknown[]) => console.error(...a);
@@ -42,6 +40,7 @@ if (process.env.DATABASE_URL) {
   const { neon } = await import("@neondatabase/serverless");
   const sql = neon(process.env.DATABASE_URL);
   for (const r of await sql`select id from prompts union select id from rejects`) seen.add(r.id as string);
+  for (const r of await sql`select text from prompts where source = 'curated' and status = 'queued'`) curated.add(normalize(r.text as string));
   log(`${seen.size} prompts already published or rejected`);
 }
 const promptId = (pack: Pack, tpl: Template, subject: Subject) => `${pack}-${tpl.id}-${slug(subject.name)}`;

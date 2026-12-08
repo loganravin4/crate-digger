@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Phase 3 publisher: uploads prompts to Neon and keeps 30 days of deals queued per pack.
+// Phase 3 publisher: uploads generated prompts to Neon and keeps 30 days of deals queued per pack.
 //
 //   node --env-file=.env.local scripts/generate/publish.mts            publish and schedule
 //   node --env-file=.env.local scripts/generate/publish.mts --dry-run  print the plan, write nothing
@@ -7,17 +7,18 @@
 // Needs DATABASE_URL (Neon's connection string). Without it, --dry-run plans against an empty
 // database. Every run applies db/schema.sql first; its statements are safe to repeat.
 //
-// Prompts: the curated packs plus every generated prompt that passed its gates (the polished
-// version when the language pass has run). Days up to tomorrow (UTC) are locked: their deals are
-// never written, and prompts in them are never updated, so everyone plays the same set. Until the
-// first scheduled day arrives, the game falls back to its built-in daily pick.
+// Prompts: every generated prompt that passed its gates (the polished version when the language
+// pass has run). Curated prompts are already in the database: scripts/generate/deezer.mts writes
+// them. Days up to tomorrow (UTC) are locked: their deals are never written, and prompts in them are
+// never updated, so everyone plays the same set. Until the first scheduled day arrives, the game
+// falls back to its built-in daily pick.
 
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { neon } from "@neondatabase/serverless";
+import { openDb } from "./lib/db.mts";
 import { day, lockedIds, lockedThrough, schedule, type Deal, type Dealable } from "./lib/schedule.mts";
-import { PACK_IDS, type Check, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
+import { PACK_IDS, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({
   options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, "allow-unpolished": { type: "boolean" } },
@@ -32,15 +33,12 @@ if (!DRY && !process.env.DATABASE_URL) {
   console.error("Set DATABASE_URL in .env.local, or pass --dry-run.");
   process.exit(1);
 }
-const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
+const sql = DRY ? null : await openDb();
 
 const TODAY = day(0);
 const LOCKED_THROUGH = lockedThrough();
 
 if (sql && !DRY) {
-  // The HTTP driver sends one statement per query.
-  const schema = fs.readFileSync(path.join(root, "db/schema.sql"), "utf8").replace(/--.*$/gm, "");
-  for (const stmt of schema.split(";").map((s) => s.trim()).filter(Boolean)) await sql.query(stmt);
   // Reported prompts come out of every deal that hasn't locked; the schedule below refills those days.
   const pulled = await sql`
     delete from deals
@@ -59,8 +57,6 @@ if (sql && !DRY) {
 
 // The game's Answer shape only; review fields (views, misfit) stay local.
 type Answer = Pick<GenAnswer, "name" | "aliases" | "tier" | "quip" | "tail">;
-/** A curated prompt as stored in src/data/packs/<pack>.json. */
-type CuratedPrompt = { id: string; text: string; rule?: string; check?: Check; answers: Answer[]; template?: undefined; subject?: undefined };
 
 const clean = (a: Answer) => ({
   name: a.name,
@@ -69,10 +65,10 @@ const clean = (a: Answer) => ({
   ...(a.quip ? { quip: a.quip } : {}),
   ...(a.tail ? { tail: true } : {}),
 });
-const row = (p: CuratedPrompt | GenPrompt, pack: Pack, source: "curated" | "generated") => ({
+const row = (p: GenPrompt, pack: Pack) => ({
   id: p.id,
   pack,
-  source,
+  source: "generated" as const,
   template: p.template ?? null,
   subject: p.subject ?? null,
   text: p.text,
@@ -85,14 +81,12 @@ const row = (p: CuratedPrompt | GenPrompt, pack: Pack, source: "curated" | "gene
 const local: (ReturnType<typeof row> & { status?: string })[] = [];
 const rejected: { id: string; reason: string }[] = [];
 for (const pack of PACKS) {
-  const curated = JSON.parse(fs.readFileSync(path.join(root, "src/data/packs", `${pack}.json`), "utf8")).prompts as CuratedPrompt[];
-  local.push(...curated.map((p) => row(p, pack, "curated")));
   // A prompt's polished version replaces its raw one, so a partial language pass still publishes everything.
   const read = (f: string): GenPrompt[] => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []);
   const generated = new Map(read(path.join(outDir, `${pack}.json`)).map((p) => [p.id, p]));
   for (const p of read(path.join(outDir, `${pack}.polished.json`))) generated.set(p.id, p);
   // Generated prompts publish only once the language pass has checked them; the rest wait for a later run.
-  local.push(...[...generated.values()].filter((p) => !p.fails?.length && (p.polished || opt["allow-unpolished"])).map((p) => row(p, pack, "generated")));
+  local.push(...[...generated.values()].filter((p) => !p.fails?.length && (p.polished || opt["allow-unpolished"])).map((p) => row(p, pack)));
   rejected.push(...[...generated.values()].filter((p) => p.fails?.length).map((p) => ({ id: p.id, reason: p.fails.join("; ") })));
 }
 
@@ -108,10 +102,9 @@ if (sql && !DRY) {
        select id, pack, source, template, subject, text, rule, answers, check_spec
        from jsonb_to_recordset($1::jsonb) as r(id text, pack text, source text, template text, subject text, text text, rule text, answers jsonb, check_spec jsonb)
        on conflict (id) do update set pack = excluded.pack, source = excluded.source, template = excluded.template,
-         subject = excluded.subject, text = excluded.text, rule = excluded.rule, answers = excluded.answers, check_spec = excluded.check_spec,
-         -- Curated rows come only from the current packs: one that's back in a pack is live again.
-         status = case when excluded.source = 'curated' then 'queued' else prompts.status end,
-         retired_at = case when excluded.source = 'curated' then null else prompts.retired_at end`,
+         subject = excluded.subject, text = excluded.text, rule = excluded.rule, answers = excluded.answers, check_spec = excluded.check_spec
+       -- A generated id never replaces a curated prompt.
+       where prompts.source = 'generated'`,
       [JSON.stringify(upload.slice(i, i + 100))],
     );
   }

@@ -66,7 +66,7 @@ alter table prompts add column if not exists check_spec jsonb;
 
 -- /api/judge verdicts for guesses outside a prompt's list, one per normalized guess. Correct rows
 -- are answers the list is missing: harvest name and tier (source says who vouched) into the packs.
--- No foreign key: curated prompts are judged straight from the pack files.
+-- No foreign key: a verdict outlives a prompt that gets rebuilt under the same id.
 create table if not exists verdicts (
   prompt_id text not null,
   guess text not null,
@@ -83,3 +83,7 @@ create table if not exists verdicts (
 );
 
 create index if not exists verdicts_correct_idx on verdicts (prompt_id) where verdict = 'correct';
+
+-- A curated prompt's long tail: correct answers past its list, all White Label. Served by /api/tail
+-- when a round starts, so the page doesn't carry them.
+alter table prompts add column if not exists tail jsonb;

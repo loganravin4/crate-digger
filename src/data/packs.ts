@@ -1,7 +1,4 @@
-import general from "./packs/general.json";
-import hiphop from "./packs/hiphop.json";
-import pop from "./packs/pop.json";
-import type { PackFile } from "./types";
+// The packs themselves. Their prompts and answers are in the database (src/lib/store.ts).
 
 export type PackMeta = {
   id: string;
@@ -42,14 +39,4 @@ export const PACKS: PackMeta[] = [
   },
 ];
 
-const DATA: Record<string, PackFile> = {
-  general: general as PackFile,
-  hiphop: hiphop as PackFile,
-  pop: pop as PackFile,
-};
-
-export function getPack(id: string): { meta: PackMeta; data: PackFile } | null {
-  const meta = PACKS.find((p) => p.id === id);
-  const data = DATA[id];
-  return meta && data ? { meta, data } : null;
-}
+export const packMeta = (id: string): PackMeta | null => PACKS.find((p) => p.id === id) ?? null;

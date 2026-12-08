@@ -1,24 +1,31 @@
 #!/usr/bin/env node
-// Builds the curated packs (src/data/packs/*.json) from Deezer: song and album prompts about
-// mainstream acts from 2000 on, ranked by plays, plus hand-made member lists and year-end hits.
+// Builds the curated packs from Deezer and writes them to the prompts table in Neon: song and album
+// prompts about mainstream acts from 2000 on, ranked by plays, plus hand-made member lists and
+// year-end hits. Answers past each prompt's curated list are its tail (they score White Label).
 //
-//   node scripts/generate/deezer.mts [--pack pop] [--only "Taylor Swift"]
+//   node --env-file=.env.local scripts/generate/deezer.mts              rebuild every pack
+//   node --env-file=.env.local scripts/generate/deezer.mts --pack pop   one pack
+//   node --env-file=.env.local scripts/generate/deezer.mts --kind albums  only album prompts, in place
+//   node scripts/generate/deezer.mts --only "Taylor Swift"              spot check, writes nothing
+//   node scripts/generate/deezer.mts --dry-run                          to scripts/generate/out/curated-<pack>.json
 //
-// Answers past each prompt's curated list go to public/tails/<id>.json (they score White Label).
-// Deezer replies are cached in scripts/generate/.cache/deezer for two weeks, so reruns are fast.
+// A full pack rebuild retires the pack's curated prompts it no longer makes. Prompts in deals up to
+// tomorrow are never changed. Deezer replies are cached in scripts/generate/.cache/deezer for two weeks.
 
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { Answer, Check, PackFile, Prompt } from "../../src/data/types.ts";
+import type { Answer, Check, Prompt } from "../../src/data/types.ts";
 import { artistReleases, type Release, artistSongs, autoAliases, cleanTitle, deezerStats, resolveArtist, yearEndHits } from "./lib/catalog.mts";
+import { openDb, writeCurated } from "./lib/db.mts";
+import { packProblems } from "./lib/validate.mts";
 import { normalize } from "./lib/wiki.mts";
 import { assignTiers } from "./tier.mts";
 import { PACK_IDS, type Pack, type TierId } from "./lib/types.mts";
 
-const { values: opt } = parseArgs({ options: { pack: { type: "string" }, only: { type: "string" }, kind: { type: "string" } } });
+const { values: opt } = parseArgs({ options: { pack: { type: "string" }, only: { type: "string" }, kind: { type: "string" }, "dry-run": { type: "boolean" } } });
 const root = path.resolve(import.meta.dirname, "../..");
-const tailDir = path.join(root, "public/tails");
+const outDir = path.join(import.meta.dirname, "out");
 const log = (...a: unknown[]) => console.error(...a);
 
 const CAP = 250; // curated answers per prompt; the rest ship as a tail, fetched only when needed
@@ -306,12 +313,18 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
   };
 }
 
+const DRY = opt["dry-run"] || !!opt.only;
+const sql = DRY ? null : await openDb();
+if (!DRY && !sql) {
+  log("Set DATABASE_URL in .env.local, or pass --dry-run.");
+  process.exit(1);
+}
+
 const packs = PACK_IDS.filter((p) => !opt.pack || p === opt.pack);
-const tails = new Map<string, string[]>();
 for (const pack of packs) {
   log(`\n${pack}`);
-  const file = path.join(root, "src/data/packs", `${pack}.json`);
   const prompts: Prompt[] = [];
+  const tails = new Map<string, string[]>();
   for (const spec of SPECS[pack]) {
     if (opt.only && !("artist" in spec && spec.artist === opt.only)) continue;
     if (opt.kind && spec.kind !== opt.kind) continue;
@@ -323,22 +336,22 @@ for (const pack of packs) {
     prompts.push(b.prompt);
     if (b.tail.length) tails.set(b.prompt.id, b.tail);
   }
-  if (opt.only) continue; // a spot check never overwrites a pack
-  // --kind rebuilds one kind of prompt in place and leaves the pack's others as they were.
-  const rebuilt = new Map(prompts.map((p) => [p.id, p]));
-  const merged = opt.kind ? (JSON.parse(fs.readFileSync(file, "utf8")) as PackFile).prompts.map((p) => rebuilt.get(p.id) ?? p) : prompts;
-  const data: PackFile = { id: pack, prompts: merged };
-  fs.writeFileSync(file, JSON.stringify(data, null, 1) + "\n");
-  log(`  wrote ${merged.length} prompts to ${path.relative(root, file)}`);
-}
-
-if (!opt.only && !opt.kind) {
-  fs.mkdirSync(tailDir, { recursive: true });
-  for (const [id, names] of tails) fs.writeFileSync(path.join(tailDir, `${id}.json`), JSON.stringify(names) + "\n");
-  // Tails for prompts that no longer exist (in the packs this run rebuilt) go.
-  for (const f of fs.readdirSync(tailDir)) {
-    const id = f.replace(/\.json$/, "");
-    if (packs.some((p) => id.startsWith(`${p}-`)) && !tails.has(id)) fs.rmSync(path.join(tailDir, f));
+  if (opt.only) continue; // a spot check writes nothing
+  const issues = packProblems(prompts);
+  if (issues.length) {
+    log(`  ✗ not written, ${issues.length} problems:\n    ${issues.join("\n    ")}`);
+    process.exitCode = 1;
+    continue;
   }
+  if (!sql) {
+    fs.mkdirSync(outDir, { recursive: true });
+    const file = path.join(outDir, `curated-${pack}.json`);
+    fs.writeFileSync(file, JSON.stringify(prompts.map((p) => ({ ...p, tail: tails.get(p.id) ?? [] })), null, 1) + "\n");
+    log(`  dry run: ${prompts.length} prompts in ${path.relative(root, file)}`);
+    continue;
+  }
+  // --kind rebuilds one kind of prompt in place; a full rebuild retires what the pack no longer makes.
+  const r = await writeCurated(sql, pack, prompts, tails, { retireOthers: !opt.kind });
+  log(`  wrote ${r.written} prompts${r.held.length ? `, held ${r.held.length} in live deals (${r.held.join(", ")})` : ""}${r.retired ? `, retired ${r.retired}` : ""}`);
 }
 log(`\nDone. ${deezerStats.network} Deezer requests, ${deezerStats.cached} from cache.`);

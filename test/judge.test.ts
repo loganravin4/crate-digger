@@ -32,10 +32,8 @@ const PROMPTS = [
   // An older database prompt: no check, only text naming the artist.
   { id: "db-pharrell", text: "Name a song by Pharrell Williams", answers: [{ name: "Happy", tier: "radio-edit" }] },
 ];
-vi.mock("@/data/packs", () => ({
-  PACKS: [{ id: "test" }],
-  getPack: (id: string) => (id === "test" ? { meta: { id }, data: { id, prompts: PROMPTS } } : null),
-}));
+// The prompts table, as the judge reads it.
+vi.mock("@/lib/store", () => ({ publicPrompt: async (id: string) => PROMPTS.find((p) => p.id === id) ?? null }));
 
 const track = (id: number, title: string, artistId: number, artist: string, rank: number, album = "Album"): DeezerTrack =>
   ({ id, title, title_short: title, rank, artist: { id: artistId, name: artist }, album: { id: id * 10, title: album } }) as DeezerTrack;

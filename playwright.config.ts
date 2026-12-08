@@ -25,7 +25,7 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 300_000,
     // Next loads .env.local, which can hold a real DATABASE_URL. An empty one wins over the file, so the
-    // build runs without a database and the game uses its built-in daily pick.
-    env: { DATABASE_URL: "", GEMINI_API_KEY: "" },
+    // build runs without a database, and a few test prompts (e2e/prompts.json) stand in for it.
+    env: { DATABASE_URL: "", GEMINI_API_KEY: "", PROMPT_FIXTURE: "e2e/prompts.json" },
   },
 });

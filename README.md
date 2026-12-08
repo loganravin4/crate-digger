@@ -8,7 +8,8 @@ npm run dev      # http://localhost:3000
 npm run build && npm run lint
 ```
 
-- Prompt content lives in `src/data/packs/*.json` (`PackFile` in `src/data/types.ts`). Register a new pack in `src/data/packs.ts`.
+- Prompts and answers live in Neon, in the `prompts` table (`db/schema.sql`); the site reads them through `src/lib/store.ts`. Curated prompts come from Deezer: `node --env-file=.env.local scripts/generate/deezer.mts` checks and writes them (`--kind albums` for one kind, `--dry-run` to review in `scripts/generate/out`). Each prompt's long tail is its `tail` column, served by `/api/tail/[id]`. Register a new pack in `src/data/packs.ts` and give it specs in `scripts/generate/deezer.mts`.
+- Without a database there are no prompts. The smoke tests stand one in with `PROMPT_FIXTURE=e2e/prompts.json`.
 - Each answer has a fixed `tier` (`src/lib/tiers.ts`): Radio Edit 10, Staff Pick 15, Album Track 30, B-Side 60, White Label 85, Holy Grail 100 (one per prompt).
 - The play scene is a three.js crate in `src/components/crate/`; sounds are synthesized in `src/lib/sound.ts`.
 - Daily deal: `src/lib/daily.ts` (same seven prompts per pack per local date, no repeats within a cycle). Matching: `src/lib/match.ts`.
@@ -16,7 +17,7 @@ npm run build && npm run lint
 
 ## Answer judge and model keys
 
-Guesses that aren't in a prompt's list go to `POST /api/judge`: a Deezer catalog check by the prompt's `check` (no key needed), then a model shown free Wikipedia and Deezer search results for the guess (`src/lib/judge/evidence.ts`). Accepted answers score Staff Pick to White Label and are saved in the `verdicts` table (`db/schema.sql`) for harvesting into the packs. Without any model key the judge still runs the catalog check and answers "unsure" otherwise.
+Guesses that aren't in a prompt's list go to `POST /api/judge`: a Deezer catalog check by the prompt's `check` (no key needed), then a model shown free Wikipedia and Deezer search results for the guess (`src/lib/judge/evidence.ts`). Accepted answers score Staff Pick to White Label and are saved in the `verdicts` table (`db/schema.sql`) for harvesting into the prompts. Without any model key the judge still runs the catalog check and answers "unsure" otherwise.
 
 Model providers (`src/lib/llm/`, also used by `scripts/generate/polish.mts`), tried in order and skipped when their keys are missing:
 

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import general from "../src/data/packs/general.json";
+import fixture from "./prompts.json";
+
+const general = { prompts: fixture.general };
 
 const PAGES = ["/", "/play/general", "/play/hiphop", "/play/pop", "/play/general/practice", "/privacy", "/accessibility"];
 
