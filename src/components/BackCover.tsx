@@ -157,7 +157,7 @@ export function BackCover({
 
       <p className="mt-10 text-sm leading-relaxed text-paper-mute">
         Tiers come from recent Wikipedia pageviews for each answer, read in context and hand-checked, with one holy grail
-        picked per prompt. They aren&rsquo;t live counts of players. Correct answers missing from our list score nothing.
+        picked per prompt. They aren&rsquo;t live counts of players. Correct answers missing from our list are checked against a music catalog and still score.
         {!practice && ` A new ${meta.name} set drops at midnight.`}
       </p>
     </main>
@@ -246,6 +246,11 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
   }, [prompt]);
   const q = normalize(query);
   const shown = q ? rows.filter((r) => r.keys.some((k) => k.includes(q))) : rows;
+  // An answer the back room confirmed (/api/judge) isn't in our list; show it on its own above the list.
+  const extra =
+    pick?.matched && pick.tier && !rows.some((r) => r.name === pick.matched) && (!q || normalize(pick.matched).includes(q))
+      ? { name: pick.matched, tier: pick.tier }
+      : null;
 
   if (!pick) return null;
   return (
@@ -319,6 +324,19 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
           {q ? `${shown.length} of ${rows.length} match` : `${rows.length} answers`}
         </p>
         <ul tabIndex={0} aria-label="Answers" className="mt-2 max-h-[26rem] overflow-y-auto overscroll-contain border-t border-ink-3">
+          {extra && (
+            <li className="grid grid-cols-[1.25rem_1fr_auto] items-center gap-3 border-b border-ink-2 bg-ink-2 px-1 py-2">
+              <TierMark tier={extra.tier} className="size-4" />
+              <span className="min-w-0 break-words text-sm font-semibold text-paper">
+                {extra.name}
+                <span className="smallprint ml-2 text-[var(--alert)]">Yours</span>
+                <span className="smallprint ml-2 text-paper-mute">Not on our list, checked in the back room</span>
+              </span>
+              <span className="smallprint tnum whitespace-nowrap text-paper-mute">
+                {TIERS[extra.tier].label} · {TIERS[extra.tier].points}
+              </span>
+            </li>
+          )}
           {shown.map((r) => {
             const mine = r.name === pick.matched;
             return (
@@ -337,7 +355,7 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
               </li>
             );
           })}
-          {shown.length === 0 && <li className="py-4 text-sm text-paper-mute">Nothing in this crate matches “{query}”.</li>}
+          {shown.length === 0 && !extra && <li className="py-4 text-sm text-paper-mute">Nothing in this crate matches “{query}”.</li>}
         </ul>
         </>
         )}

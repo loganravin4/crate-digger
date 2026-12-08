@@ -7,6 +7,7 @@ import type { Answer, Prompt } from "@/data/types";
 import { dailyPrompts, issueNumber, localDateKey, practicePrompts } from "@/lib/daily";
 import { fetchDeal } from "@/lib/deals";
 import { logRound } from "@/lib/guesses";
+import { judgeGuess } from "@/lib/judge-client";
 import { matchDetailed } from "@/lib/match";
 import { loadTail, withTail } from "@/lib/tails";
 import { pointsFor, ROUNDS, SECONDS, tierOf } from "@/lib/score";
@@ -44,6 +45,9 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
   const [stats, setStats] = useState<Stats | null>(null);
   const [arrived, setArrived] = useState(false);
   const [tails, setTails] = useState<Record<string, string[]>>({});
+  // A guess off the list is out with /api/judge; the clock holds until it answers.
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const sceneRef = useRef<CrateHandle>(null);
@@ -122,6 +126,8 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
 
   const startRound = useCallback(() => {
     committing.current = false;
+    checkingRef.current = false;
+    setChecking(false);
     lastTick.current = -1;
     setInput("");
     setTries([]);
@@ -165,13 +171,34 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     [current, picks, persist, tries, practice, dateKey],
   );
 
-  const reject = useCallback((raw: string) => {
+  const reject = useCallback((raw: string, reason?: string) => {
     sound.scratch();
     setTries((t) => (t.includes(raw) ? t : [...t, raw]));
-    setNotice({ kind: "rejected", text: `“${raw}” isn’t in this crate. Keep digging.` });
+    setNotice({ kind: "rejected", text: reason ? `“${raw}”: ${reason}` : `“${raw}” isn’t in this crate. Keep digging.` });
     setShakeKey((k) => k + 1);
     window.setTimeout(() => inputRef.current?.select(), 0);
   }, []);
+
+  /** Not on the list: ask the server, which checks a music catalog and then a model. */
+  const check = useCallback(
+    async (raw: string) => {
+      if (!current || checkingRef.current) return;
+      checkingRef.current = true;
+      setChecking(true);
+      setNotice(null);
+      const started = Date.now();
+      const result = await judgeGuess(current.id, raw);
+      if (!checkingRef.current) return; // the round moved on
+      checkingRef.current = false;
+      setChecking(false);
+      // Time spent in the back room doesn't count against the player.
+      setDeadline((d) => d + (Date.now() - started));
+      setNow(Date.now());
+      if (result.verdict === "correct") commit(result.answer, raw);
+      else reject(raw, result.verdict === "wrong" ? result.reason : undefined);
+    },
+    [current, commit, reject],
+  );
 
   const submit = useCallback(
     (rawInput: string) => {
@@ -183,7 +210,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
         return;
       }
       const m = matchDetailed(current, raw);
-      if (!m) return reject(raw);
+      if (!m) return void check(raw);
       if (m.corrected) {
         sound.confirm();
         setNotice(null);
@@ -192,7 +219,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       }
       commit(m.answer, raw);
     },
-    [phase, current, reject, commit],
+    [phase, current, commit, check],
   );
 
   const advance = useCallback(() => {
@@ -208,13 +235,13 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
 
   // Clock.
   useEffect(() => {
-    if (phase !== "playing" || relaxed) return;
+    if (phase !== "playing" || relaxed || checking) return;
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
-  }, [phase, relaxed]);
+  }, [phase, relaxed, checking]);
 
   useEffect(() => {
-    if (phase !== "playing" || relaxed || now === 0) return;
+    if (phase !== "playing" || relaxed || now === 0 || checking) return;
     if (remaining <= 5 && remaining > 0 && lastTick.current !== remaining) {
       lastTick.current = remaining;
       sound.tick(remaining <= 3);
@@ -225,7 +252,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       const m = suggestion ? { answer: suggestion } : raw.trim() && current ? matchDetailed(current, raw) : null;
       commit(m?.answer ?? null, raw);
     }
-  }, [now, deadline, phase, relaxed, remaining, suggestion, current, commit, input]);
+  }, [now, deadline, phase, relaxed, remaining, suggestion, current, commit, input, checking]);
 
   useEffect(() => {
     if (phase === "playing" && !suggestion) inputRef.current?.focus({ preventScroll: true });
@@ -401,7 +428,8 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
               }}
               inputRef={inputRef}
               onSubmit={() => submit(input)}
-              onPass={() => commit(null, "")}
+              onPass={() => !checking && commit(null, "")}
+              checking={checking}
               notice={notice}
               shakeKey={shakeKey}
               tries={tries}
@@ -496,6 +524,7 @@ function AnswerBox({
   onDecline,
   remaining,
   relaxed,
+  checking,
 }: {
   input: string;
   setInput: (v: string) => void;
@@ -510,6 +539,7 @@ function AnswerBox({
   onDecline: () => void;
   remaining: number;
   relaxed: boolean;
+  checking: boolean;
 }) {
   const yesRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -555,7 +585,7 @@ function AnswerBox({
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit();
+        if (!checking) onSubmit();
       }}
     >
       <label htmlFor="answer" className="sr-only">
@@ -573,20 +603,25 @@ function AnswerBox({
           spellCheck={false}
           enterKeyHint="go"
           maxLength={80}
+          readOnly={checking}
+          aria-busy={checking}
           aria-describedby="answer-notice"
           placeholder="Dig for something rare…"
           className="display-wide min-h-13 min-w-0 flex-1 bg-paper px-4 text-lg text-ink outline-none placeholder:font-sans placeholder:text-base placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--back-mute)] focus-visible:shadow-[inset_0_-4px_0_var(--field)]"
         />
         <button
           type="submit"
-          className="display-wide inline-flex min-h-13 shrink-0 items-center bg-[var(--field)] px-5 text-base text-[var(--on)] transition-[background-color,color,transform] duration-150 hover:bg-paper hover:text-ink active:translate-y-px"
+          disabled={checking}
+          className="display-wide inline-flex min-h-13 shrink-0 items-center bg-[var(--field)] px-5 text-base text-[var(--on)] transition-[background-color,color,transform] duration-150 hover:bg-paper hover:text-ink active:translate-y-px disabled:opacity-60"
         >
           Dig
         </button>
       </div>
       <div className="mt-2 flex min-h-11 items-start justify-between gap-3">
         <p id="answer-notice" aria-live="polite" className="pt-1 text-sm leading-snug text-paper-dim">
-          {notice ? (
+          {checking ? (
+            <span className="text-paper">Checking the back room…</span>
+          ) : notice ? (
             <span className={notice.kind === "rejected" ? "text-[var(--alert)]" : ""}>{notice.text}</span>
           ) : tries.length ? null : (
             <span>Any correct answer counts. Wrong guesses only cost time.</span>
@@ -596,7 +631,8 @@ function AnswerBox({
         <button
           type="button"
           onClick={onPass}
-          className="smallprint inline-flex min-h-11 shrink-0 items-center px-2 text-paper-dim underline underline-offset-4 hover:text-paper"
+          disabled={checking}
+          className="smallprint inline-flex min-h-11 shrink-0 items-center px-2 text-paper-dim underline underline-offset-4 hover:text-paper disabled:opacity-60"
         >
           Pass
         </button>
