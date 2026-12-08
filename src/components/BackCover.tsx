@@ -247,7 +247,7 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
   const q = normalize(query);
   const shown = q ? rows.filter((r) => r.keys.some((k) => k.includes(q))) : rows;
 
-  if (!pick || !prompt) return null;
+  if (!pick) return null;
   return (
     <section aria-labelledby="review-title" className="mt-10">
       <h2 id="review-title" className="display-wide text-2xl">
@@ -285,6 +285,11 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
       </div>
 
       <div id="crate-panel" role="tabpanel" aria-labelledby={`tab-${active}`} className="border border-t-0 border-ink-3 p-4">
+        {!prompt ? (
+          // Never drop the tabs: a track whose prompt we can't find says so and the others stay reachable.
+          <p className="text-sm text-paper-mute">This track&rsquo;s crate isn&rsquo;t available any more.</p>
+        ) : (
+        <>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="text-sm text-paper-mute">{prompt.text}</p>
           {reportable && <ReportButton key={prompt.id} promptId={prompt.id} />}
@@ -334,6 +339,8 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
           })}
           {shown.length === 0 && <li className="py-4 text-sm text-paper-mute">Nothing in this crate matches “{query}”.</li>}
         </ul>
+        </>
+        )}
       </div>
     </section>
   );

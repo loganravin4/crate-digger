@@ -293,7 +293,10 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
   const label = practice ? "Practice" : `No. ${dateKey ? issueNumber(dateKey) : "···"}`;
 
   if (phase === "done") {
-    return <BackCover meta={meta} prompts={pool.map((p) => withTail(p, tails[p.id]))} picks={picks} label={label} stats={stats} practice={practice} dateKey={dateKey} />;
+    // The dealt prompts first: a published deal's prompts aren't in the built-in pool, and without
+    // them a track's review had nothing to show.
+    const known = [...prompts, ...pool.filter((p) => !prompts.some((d) => d.id === p.id))];
+    return <BackCover meta={meta} prompts={known.map((p) => withTail(p, tails[p.id]))} picks={picks} label={label} stats={stats} practice={practice} dateKey={dateKey} />;
   }
 
   const trackNo = Math.min(round + (phase === "playing" || phase === "intro" ? 1 : 0), ROUNDS);
