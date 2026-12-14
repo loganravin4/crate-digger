@@ -4,7 +4,7 @@
 // Answers found this way score Staff Pick to White Label, never Radio Edit or the grail.
 
 import type { Prompt } from "@/data/types";
-import { match } from "@/lib/match";
+import { match, matchExact } from "@/lib/match";
 import { tierOf } from "@/lib/score";
 import type { TierId } from "@/lib/tiers";
 import { cached, store, type Settled } from "./cache";
@@ -43,9 +43,12 @@ export function looksLikeInjection(guess: string): boolean {
 /** A model-written reason, made safe to show: no links, one short line. */
 const tidy = (reason: string) => reason.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 100);
 
-/** A found answer, or the list's own entry when it turns out to be one under another spelling. */
+/**
+ * A found answer, or the list's own entry when it turns out to be one under another spelling. Exact
+ * only: the catalog and the model name a real song, and "Purple Rain" is not a typo for "Purple Reign".
+ */
 function answerFor(prompt: Prompt, name: string, tier: TierId, guess: string): JudgeAnswer {
-  const listed = match(prompt, name);
+  const listed = matchExact(prompt, name);
   if (listed) return { name: listed.name, tier: tierOf(listed), ...(listed.aliases ? { aliases: listed.aliases } : {}) };
   return { name, tier: clampTier(tier), ...(normalize(guess) !== normalize(name) ? { aliases: [guess] } : {}) };
 }
@@ -77,7 +80,22 @@ async function decide(prompt: Prompt, guess: string, key: string, model: ModelVe
   return s;
 }
 
-export async function judge(promptId: string, raw: string, opts: { defer?: Defer } = {}): Promise<JudgeResult> {
+/**
+ * `exact`: the player already turned down the list's closest answer ("Did you mean…?"), so only an
+ * exact match counts as the list's, and anything else is checked like a guess off the list.
+ */
+export async function judge(promptId: string, raw: string, opts: { defer?: Defer; exact?: boolean } = {}): Promise<JudgeResult> {
+  const result = await judgeGuess(promptId, raw, opts);
+  if (!opts.exact || result.verdict !== "correct") return result;
+  // The catalog's own search is forgiving too: "Stonee" finds "Stoney". The player already said it isn't that.
+  const prompt = await loadPrompt(promptId);
+  const guess = cleanGuess(raw);
+  // Spelled exactly like a listed answer, there was nothing to turn down.
+  const declined = prompt && !matchExact(prompt, guess) ? match(prompt, guess) : null;
+  return declined && result.answer && normalize(result.answer.name) === normalize(declined.name) ? { verdict: "wrong" } : result;
+}
+
+async function judgeGuess(promptId: string, raw: string, opts: { defer?: Defer; exact?: boolean }): Promise<JudgeResult> {
   const start = Date.now();
   const guess = cleanGuess(raw);
   const prompt = await loadPrompt(promptId);
@@ -85,7 +103,7 @@ export async function judge(promptId: string, raw: string, opts: { defer?: Defer
   const key = normalize(guess);
   if (!key) return { verdict: "wrong" };
 
-  const listed = match(prompt, guess);
+  const listed = opts.exact ? matchExact(prompt, guess) : match(prompt, guess);
   if (listed) return { verdict: "correct", answer: answerFor(prompt, listed.name, tierOf(listed), guess) };
 
   const prior = await cached(prompt.id, key);

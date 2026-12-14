@@ -7,12 +7,13 @@ export type Judgment = { verdict: "correct"; answer: Answer } | { verdict: "wron
  * Asks /api/judge about a guess the list didn't match. Anything other than a clean verdict (an
  * error, a malformed reply, or no answer within `timeoutMs`) comes back as unsure.
  */
-export async function judgeGuess(promptId: string, guess: string, timeoutMs = 6000): Promise<Judgment> {
+export async function judgeGuess(promptId: string, guess: string, opts: { exact?: boolean; timeoutMs?: number } = {}): Promise<Judgment> {
+  const { exact = false, timeoutMs = 6000 } = opts;
   try {
     const res = await fetch("/api/judge", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ promptId, guess: guess.slice(0, 80) }),
+      body: JSON.stringify({ promptId, guess: guess.slice(0, 80), ...(exact ? { exact: true } : {}) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return { verdict: "unsure" };
