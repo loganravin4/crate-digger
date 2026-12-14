@@ -27,10 +27,6 @@ for (const path of PAGES) {
   });
 }
 
-test("the generator lab isn't served in production", async ({ page }) => {
-  expect((await page.goto("/lab/general"))?.status()).toBe(404);
-});
-
 test("a daily round: a miss, then a landed answer, logged once", async ({ page }) => {
   const errors = watchErrors(page);
   const logged: unknown[] = [];

@@ -1,0 +1,58 @@
+# Mondays: rebuild the curated packs from this week's Deezer plays and fan counts, then add back the
+# answers the judge confirmed. Its own workflow because a full rebuild (300 prompts, tens of thousands
+# of Deezer requests at 10 a second) can take hours. Deals up to tomorrow are never changed; the
+# nightly publish takes retired prompts out of later deals.
+#
+# Secret: DATABASE_URL.
+
+name: Refresh packs
+
+on:
+  schedule:
+    - cron: "5 2 * * 1" # Mondays 02:05 UTC, done before the nightly run at 06:17
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never alongside the nightly run: both write prompts.
+concurrency:
+  group: nightly-prompts
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: scripts/generate/.cache
+          key: generate-cache-${{ github.run_id }}
+          restore-keys: generate-cache-
+
+      - name: Rebuild curated packs from Deezer
+        run: node scripts/generate/deezer.mts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEEZER_CACHE_DAYS: "6"
+
+      - name: Harvest judged answers
+        run: node scripts/generate/harvest.mts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Summary
+        if: always()
+        run: cat scripts/generate/out/harvest.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

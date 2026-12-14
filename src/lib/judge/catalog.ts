@@ -101,10 +101,35 @@ async function yearTrack(check: Extract<Check, { kind: "year-track" }>, guess: s
   return { kind: "miss", hint: years.length ? `Deezer has “${display(lead)}” by ${lead.artist?.name}, dated ${years.join(", ")}.` : undefined };
 }
 
+/** The word as a whole word, case and accents aside: "Heartless" doesn't have "heart" in it. */
+export const hasWord = (title: string, word: string) =>
+  new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(title.normalize("NFKC"));
+
+async function wordTrack(check: Extract<Check, { kind: "word-track" }>, guess: string): Promise<CatalogResult> {
+  // Settled without a lookup: the rule is about the title the player typed.
+  if (!hasWord(guess, check.word)) return { kind: "mismatch", reason: `That title doesn’t have “${check.word}” in it.` };
+  const found = (await deezer<Page>("/search", { q: guess.replace(/"/g, ""), limit: 15 })).data ?? [];
+  const matches = found.filter((t) => titleMatches(guess, t) && !KARAOKE.test(t.title) && !KARAOKE.test(t.artist?.name ?? "")).sort(byRank);
+  if (!matches.length) return { kind: "miss" };
+  const lead = matches[0];
+  const versions = matches.filter((t) => t.artist?.id === lead.artist?.id).slice(0, 3);
+  const years = (
+    await Promise.all(versions.map(async (t) => (t.album?.id ? ((await getAlbum(t.album.id).catch(() => null))?.release_date ?? "") : "")))
+  )
+    .map((d) => Number(d.slice(0, 4)))
+    .filter((y) => y > 0);
+  if (!years.length) return { kind: "miss" };
+  // The earliest release is the song's year; reissues only ever date it later.
+  const first = Math.min(...years);
+  if (first >= check.since) return { kind: "hit", name: display(lead), tier: clampTier(tierFromRank(lead.rank)) };
+  return { kind: "mismatch", reason: `That one’s from ${first}; this crate starts in ${check.since}.` };
+}
+
 export async function checkCatalog(check: Check | undefined, guess: string): Promise<CatalogResult> {
   if (!check || check.kind === "open") return { kind: "miss" };
   if (check.kind === "artist-track") return artistTrack(check, guess);
   if (check.kind === "artist-album") return artistAlbum(check, guess);
   if (check.kind === "year-track") return yearTrack(check, guess);
+  if (check.kind === "word-track") return wordTrack(check, guess);
   return { kind: "miss" };
 }

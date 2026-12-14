@@ -74,3 +74,18 @@ export function schedule({
   }
   return created;
 }
+
+/** The fewest days between two deals of one prompt in a pack's deals, or null when nothing repeats. */
+export function shortestGap(deals: Deal[], pack: string): number | null {
+  const last = new Map<string, number>();
+  let gap: number | null = null;
+  for (const d of [...deals].filter((x) => x.pack === pack).sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const t = Date.parse(`${d.date}T00:00:00Z`) / 86_400_000;
+    for (const id of d.prompt_ids) {
+      const prev = last.get(id);
+      if (prev !== undefined && (gap === null || t - prev < gap)) gap = t - prev;
+      last.set(id, t);
+    }
+  }
+  return gap;
+}

@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { Prompt } from "@/data/types";
+import { applyFixes, type Fix } from "../scripts/generate/lib/fixes.mts";
+import { creditChunks, smallListTiers, titleWords } from "../scripts/generate/lib/select.mts";
+import { problems } from "../scripts/generate/lib/validate.mts";
+
+const gaga: Prompt = {
+  id: "pop-c-albums-lady-gaga",
+  text: "Name an album by Lady Gaga",
+  check: { kind: "artist-album", artistId: 75491, artist: "Lady Gaga" },
+  answers: [
+    { name: "Chromatica", tier: "radio-edit" },
+    { name: "Harlequin", tier: "album-track" },
+    { name: "The Fame", tier: "holy-grail" },
+  ],
+};
+const fix = (f: Partial<Fix> & { answer: string }): Fix => ({ prompt_id: gaga.id, tier: null, aliases: [], remove: false, ...f });
+const tier = (p: Prompt, name: string) => p.answers.find((a) => a.name === name)?.tier;
+
+describe("hand fixes", () => {
+  it("moves the Holy Grail and keeps exactly one", () => {
+    const { prompt } = applyFixes(gaga, [fix({ answer: "The Fame", tier: "radio-edit" }), fix({ answer: "Harlequin", tier: "holy-grail" })]);
+    expect(tier(prompt, "The Fame")).toBe("radio-edit");
+    expect(tier(prompt, "Harlequin")).toBe("holy-grail");
+    expect(problems(prompt)).toEqual([]);
+  });
+
+  it("demotes the old grail when only the new one is named", () => {
+    const { prompt } = applyFixes(gaga, [fix({ answer: "Harlequin", tier: "holy-grail" })]);
+    expect(tier(prompt, "The Fame")).toBe("album-track");
+  });
+
+  it("adds an answer the data misses, and removes one it wrongly has", () => {
+    const { prompt } = applyFixes(gaga, [fix({ answer: "Mayhem", tier: "radio-edit" }), fix({ answer: "Chromatica", remove: true })]);
+    expect(prompt.answers.map((a) => a.name)).toEqual(["Harlequin", "The Fame", "Mayhem"]);
+  });
+
+  it("gives the grail to the last answer when the fix removes it", () => {
+    const { prompt } = applyFixes(gaga, [fix({ answer: "The Fame", remove: true })]);
+    expect(tier(prompt, "Harlequin")).toBe("holy-grail");
+    expect(problems(prompt)).toEqual([]);
+  });
+
+  it("adds '*' aliases wherever the answer is, and nothing where it isn't", () => {
+    const fame = fix({ prompt_id: "*", answer: "the fame", aliases: ["Gaga Fame", "The Fame"] });
+    const { prompt, unused } = applyFixes(gaga, [fame, fix({ prompt_id: "*", answer: "Thriller", aliases: ["Thrill"] })]);
+    expect(prompt.answers.find((a) => a.name === "The Fame")?.aliases).toEqual(["Gaga Fame"]);
+    expect(prompt.answers).toHaveLength(3);
+    expect(unused).toEqual([]);
+  });
+
+  it("reports fixes that found nothing, and leaves other prompts and the input alone", () => {
+    const stale = fix({ answer: "Born This Way", aliases: ["BTW"] });
+    expect(applyFixes(gaga, [stale]).unused).toEqual([stale]);
+    const other = { ...gaga, id: "pop-c-albums-someone" };
+    expect(applyFixes(other, [fix({ answer: "Harlequin", tier: "holy-grail" })]).prompt).toBe(other);
+    expect(gaga.answers[2].tier).toBe("holy-grail");
+  });
+});
+
+describe("selection helpers", () => {
+  it("splits featured credits for sure and lists only as a fallback", () => {
+    expect(creditChunks("Missy Elliott featuring Nas, Eve and Q-Tip")).toEqual({
+      whole: ["Missy Elliott", "Nas, Eve and Q-Tip"],
+      parts: [["Missy Elliott"], ["Nas", "Eve", "Q-Tip"]],
+    });
+    expect(creditChunks("Macklemore & Ryan Lewis").whole).toEqual(["Macklemore & Ryan Lewis"]);
+  });
+
+  it("keeps the title words that carry meaning", () => {
+    expect(titleWords("Shake It Off")).toEqual(["shake"]);
+    expect(titleWords("I Knew You Were Trouble (Taylor's Version)")).toEqual(["knew", "trouble"]);
+  });
+
+  it("tiers a short member list with one grail", () => {
+    expect(smallListTiers(3)).toEqual(["radio-edit", "staff-pick", "holy-grail"]);
+    const five = smallListTiers(5);
+    expect(five.filter((t) => t === "holy-grail")).toHaveLength(1);
+    expect(five[0]).toBe("radio-edit");
+  });
+});

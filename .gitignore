@@ -57,7 +57,6 @@ next-env.d.ts
 /scripts/rarity/
 /scripts/generate/.cache/
 /scripts/generate/out/
-/public/lab/
 
 # Test output
 /test-results/
