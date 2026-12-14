@@ -4,7 +4,7 @@ import type { Prompt } from "../../../src/data/types.ts";
 import { normalize } from "../../../src/lib/match.ts";
 import { isTier } from "../../../src/lib/tiers.ts";
 
-const CHECKS = ["artist-track", "artist-album", "year-track", "word-track", "open"];
+const CHECKS = ["artist-track", "artist-album", "year-track", "word-track", "theme-track", "open"];
 
 /** Every reason a prompt can't ship. Empty means it can. */
 export function problems(p: Prompt): string[] {
@@ -23,6 +23,7 @@ export function problems(p: Prompt): string[] {
   // /api/judge needs to know how to check a guess that isn't on the list.
   if (!p.check || !CHECKS.includes(p.check.kind)) out.push("no check");
   else if ((p.check.kind === "artist-track" || p.check.kind === "artist-album") && !(p.check.artistId > 0)) out.push("check has no artist id");
+  else if (p.check.kind === "theme-track" && !p.check.words.length) out.push("theme check has no words");
   return out;
 }
 

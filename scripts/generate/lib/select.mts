@@ -5,12 +5,15 @@
 //   packs    from the genre Deezer files most of an act's releases under
 //   albums   the biggest acts of each pack, number-one albums counted (deezer.mts keeps those with five studio albums)
 //   words    the words most year-end hit titles share, each given to the pack whose hits use it most
+//   themes   kinds of title word (a color, a number), each kept if enough year-end hits have one and given
+//            to the pack whose hits use it most
 //   members  groups among the acts, with members from Wikidata (matched by Deezer id), best known first
 //            by how many Wikipedias write about them
 // Only the rules below are hand-set. Rerunning picks up next year's charts on its own.
 
 import type { TierId } from "../../../src/lib/tiers.ts";
-import { artistById, artistGenre, chartHits, cleanTitle, exactArtist, numberOneHits, OFFENSIVE, parallel } from "./catalog.mts";
+import { ANY_NUMBER } from "../../../src/lib/words.ts";
+import { artistById, artistGenre, chartHits, cleanTitle, exactArtist, findWord, numberOneHits, OFFENSIVE, parallel } from "./catalog.mts";
 import { sparql } from "./http.mts";
 import type { Pack } from "./types.mts";
 import { normalize } from "./wiki.mts";
@@ -35,10 +38,53 @@ export const RULES = {
   wordMin: 8,
   wordMax: 120,
   words: 12,
+  /** Year-end hits a theme needs, any of its words counted, to be a prompt. */
+  themeMin: 15,
+  /** Themes a pack takes at most, so each pack gets some. */
+  themesPerPack: 2,
   /** Members a group needs for a members prompt (two only for an act Wikidata calls a duo); past `groupMax` it's a rotating lineup, not a band people can name. */
   groupMin: 2,
   groupMax: 10,
 };
+
+/**
+ * Kinds of title word. Which ones become prompts is up to the charts (RULES.themeMin); the lists only say
+ * what counts, and the judge accepts any of them, so they're generous: "Lavender Haze" is a color.
+ */
+export const THEMES = {
+  color: {
+    label: "a color",
+    words: "red blue green black white yellow pink purple violet lavender lilac gold golden silver orange grey gray brown scarlet crimson indigo navy teal turquoise maroon magenta ivory emerald".split(" "),
+  },
+  number: {
+    label: "a number",
+    words: [
+      ...("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen " +
+        "twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion").split(" "),
+      ANY_NUMBER,
+    ],
+  },
+  weather: {
+    label: "weather",
+    words: "rain raining rainy rainbow sun sunny sunshine snow snowing snowman storm stormy thunder lightning wind windy cloud clouds cloudy hurricane tornado fog hail frost ice weather".split(" "),
+  },
+  money: {
+    label: "money",
+    words: "money cash dollar dollars rich richer bank bands racks paid paycheck diamond diamonds millionaire billionaire cents dime".split(" "),
+  },
+  place: {
+    label: "a place",
+    words: [
+      ..."california texas vegas paris london tokyo hollywood atlanta chicago tennessee georgia carolina alabama brooklyn detroit memphis america miami boston nashville kentucky mississippi florida seattle dallas houston harlem compton rome berlin mexico africa jamaica oklahoma ohio colorado montana arizona".split(" "),
+      "new york", "new orleans", "los angeles", "san francisco", "las vegas", "l.a.",
+    ],
+  },
+  sky: {
+    label: "something in the sky",
+    words: "moon moonlight stars star starlight sky skies heaven planet planets galaxy comet satellite constellation".split(" "),
+  },
+} as const satisfies Record<string, { label: string; words: readonly string[] }>;
+export type ThemeId = keyof typeof THEMES;
 
 /** Deezer genre ids to packs; everything else is General. */
 const GENRE_PACK: Record<number, Pack> = { 116: "hiphop", 165: "hiphop", 132: "pop", 16: "pop" };
@@ -58,7 +104,14 @@ const STOPWORDS = new Set(
 export type Act = { id: number; name: string; fans: number; hits: number; ones: number; pack: Pack };
 export type Member = [name: string, tier: TierId, aliases?: string[]];
 export type Group = { act: Act; members: Member[] };
-export type Selection = { songs: Record<Pack, Act[]>; albums: Record<Pack, Act[]>; words: Record<Pack, string[]>; groups: Record<Pack, Group[]>; years: number[] };
+export type Selection = {
+  songs: Record<Pack, Act[]>;
+  albums: Record<Pack, Act[]>;
+  words: Record<Pack, string[]>;
+  themes: Record<Pack, ThemeId[]>;
+  groups: Record<Pack, Group[]>;
+  years: number[];
+};
 
 /** "Missy Elliott featuring Nas, Eve and Q-Tip" to its credited names: the featured split is certain, the list split only if the whole doesn't resolve. */
 export function creditChunks(credit: string): { whole: string[]; parts: string[][] } {
@@ -216,11 +269,18 @@ export async function select(log: (m: string) => void = () => {}): Promise<Selec
 
   // Words: count each title word once per hit, by the pack of the hit's lead act.
   const count = new Map<string, Record<Pack, number>>();
+  const themeCount = new Map<ThemeId, Record<Pack, number>>();
   const packHits: Record<Pack, number> = { general: 0, hiphop: 0, pop: 0 };
   for (const h of hits) {
     const lead = credited.get(h.artists)?.[0];
     const pack = (lead && big.find((a) => a.id === lead.id)?.pack) || "general";
     packHits[pack]++;
+    for (const t of Object.keys(THEMES) as ThemeId[]) {
+      if (!findWord(cleanTitle(h.name), THEMES[t].words)) continue;
+      const c = themeCount.get(t) ?? { general: 0, hiphop: 0, pop: 0 };
+      c[pack]++;
+      themeCount.set(t, c);
+    }
     for (const w of titleWords(h.name)) {
       const c = count.get(w) ?? { general: 0, hiphop: 0, pop: 0 };
       c[pack]++;
@@ -245,9 +305,26 @@ export async function select(log: (m: string) => void = () => {}): Promise<Selec
   }
   log(`Words: ${packs.map((p) => `${p} ${words[p].join(", ")}`).join(" · ")}`);
 
+  // Themes: kept if enough hits have one of the words. Then the strongest pairings first: a theme goes to
+  // the pack whose hits use it most for the pack's size, if that pack has room and the theme isn't placed.
+  const total = (c: Record<Pack, number>) => c.general + c.hiphop + c.pop;
+  const share = (c: Record<Pack, number>, p: Pack) => c[p] / Math.max(1, packHits[p]) / (total(c) / Math.max(1, hits.length));
+  const pairs = [...themeCount]
+    .filter(([, c]) => total(c) >= RULES.themeMin)
+    .flatMap(([t, c]) => packs.map((p) => ({ t, p, s: share(c, p) })))
+    .sort((a, b) => b.s - a.s);
+  const themes: Record<Pack, ThemeId[]> = { general: [], hiphop: [], pop: [] };
+  const placed = new Set<ThemeId>();
+  for (const { t, p } of pairs) {
+    if (placed.has(t) || themes[p].length >= RULES.themesPerPack) continue;
+    themes[p].push(t);
+    placed.add(t);
+  }
+  log(`Themes: ${[...themeCount].map(([t, c]) => `${t} ${c.general + c.hiphop + c.pop}`).join(", ")} · ${packs.map((p) => `${p} ${themes[p].join(", ")}`).join(" · ")}`);
+
   const groups = await members(big);
   const byPack = Object.fromEntries(packs.map((p) => [p, groups.filter((g) => g.act.pack === p)])) as Record<Pack, Group[]>;
   log(`Groups: ${groups.map((g) => `${g.act.name} (${g.members.length})`).join(", ")}`);
 
-  return { songs, albums, words, groups: byPack, years };
+  return { songs, albums, words, themes, groups: byPack, years };
 }
