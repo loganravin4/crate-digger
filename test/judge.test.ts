@@ -171,6 +171,51 @@ describe("judge: word in the title", () => {
   });
 });
 
+describe("judge: after the player turns down a suggestion", () => {
+  PROMPTS.push({
+    id: "word-hey",
+    text: 'Name a song with "hey" in the title',
+    check: { kind: "word-track", word: "hey", since: 2000 },
+    answers: [
+      { name: "Hey Yo", tier: "radio-edit" },
+      { name: "Hey There Grail", tier: "holy-grail" },
+    ],
+  } as never);
+
+  it("takes a typo for the listed answer by default", async () => {
+    expect(await judge("word-hey", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Yo", tier: "radio-edit" } });
+    expect(deezer.deezer).not.toHaveBeenCalled();
+  });
+
+  it("checks the guess itself when it isn't the suggestion, and keeps the catalog's song apart from the look-alike", async () => {
+    expect(await judge("word-hey", "hey ya", { exact: true })).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("still takes the listed answer when it's spelled the same, case and punctuation aside", async () => {
+    expect(await judge("word-hey", "HEY YO!", { exact: true })).toEqual({ verdict: "correct", answer: { name: "Hey Yo", tier: "radio-edit" } });
+  });
+
+  it("doesn't hand back the answer the player turned down when the catalog finds it again", async () => {
+    PROMPTS.push({
+      id: "word-ya-listed",
+      text: 'Name a song with "ya" in the title',
+      check: { kind: "word-track", word: "ya", since: 2000 },
+      answers: [
+        { name: "Hey Ya!", tier: "radio-edit" },
+        { name: "Ya Grail", tier: "holy-grail" },
+      ],
+    } as never);
+    expect(await judge("word-ya-listed", "hey yaa")).toMatchObject({ verdict: "correct", answer: { name: "Hey Ya!" } });
+    expect(await judge("word-ya-listed", "hey yaa", { exact: true })).toMatchObject({ verdict: "wrong" });
+  });
+
+  it("passes exact through the route", async () => {
+    const res = await POST(new NextRequest("http://localhost/api/judge", { method: "POST", body: JSON.stringify({ promptId: "word-hey", guess: "hey ya", exact: true }) }));
+    expect(await res.json()).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+  });
+});
+
 describe("judge: prompts without a check", () => {
   it("works out a Deezer check from the prompt's text, so the catalog settles it", async () => {
     deezer.findArtist.mockResolvedValue({ id: PHARRELL, name: "Pharrell Williams" });

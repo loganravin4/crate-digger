@@ -85,15 +85,22 @@ export function matchDetailed(prompt: Prompt, input: string): MatchResult | null
   return fuzzy ? { answer: fuzzy, corrected: true } : null;
 }
 
+/** The answer this is, spelling aside (case, punctuation, "&" for "and"): no typo allowance. */
+export function matchExact(prompt: Prompt, input: string): Answer | null {
+  const key = normalize(input);
+  if (!key) return null;
+  const looseKey = loose(input);
+  return indexFor(prompt).find((e) => e.key === key || e.key === looseKey)?.answer ?? null;
+}
+
 /** Find the answer a player meant. Exact (normalized) first, then a small typo allowance. */
 export function match(prompt: Prompt, input: string): Answer | null {
   const key = normalize(input);
   if (!key) return null;
-  const looseKey = loose(input);
   const index = indexFor(prompt);
 
-  const exact = index.find((e) => e.key === key || e.key === looseKey);
-  if (exact) return exact.answer;
+  const exact = matchExact(prompt, input);
+  if (exact) return exact;
 
   const max = tolerance(key.length);
   if (max === 0) return null;

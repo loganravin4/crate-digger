@@ -13,7 +13,8 @@ function clientIp(req: NextRequest): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
-// POST /api/judge { promptId, guess } -> { verdict: "correct" | "wrong" | "unsure", answer?, reason? }
+// POST /api/judge { promptId, guess, exact? } -> { verdict: "correct" | "wrong" | "unsure", answer?, reason? }
+// `exact` after the player turned down a "Did you mean…?": no typo matching against the list.
 // For guesses the in-browser list didn't match. The prompt is loaded here by id; nothing about it
 // is taken from the client.
 export async function POST(req: NextRequest) {
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (!perIp.take(clientIp(req))) return Response.json({ verdict: "unsure", error: "slow down" }, { status: 429, headers: { ...NO_STORE, "Retry-After": "10" } });
 
   try {
-    return Response.json(await judge(promptId, raw, { defer: (task) => after(task) }), { headers: NO_STORE });
+    return Response.json(await judge(promptId, raw, { defer: (task) => after(task), exact: body?.exact === true }), { headers: NO_STORE });
   } catch (err) {
     if (err instanceof UnknownPrompt) return Response.json({ error: "unknown prompt" }, { status: 404, headers: NO_STORE });
     return Response.json({ verdict: "unsure" }, { headers: NO_STORE });

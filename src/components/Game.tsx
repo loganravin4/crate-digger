@@ -181,13 +181,13 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
 
   /** Not on the list: ask the server, which checks a music catalog and then a model. */
   const check = useCallback(
-    async (raw: string) => {
+    async (raw: string, exact = false) => {
       if (!current || checkingRef.current) return;
       checkingRef.current = true;
       setChecking(true);
       setNotice(null);
       const started = Date.now();
-      const result = await judgeGuess(current.id, raw);
+      const result = await judgeGuess(current.id, raw, { exact });
       if (!checkingRef.current) return; // the round moved on
       checkingRef.current = false;
       setChecking(false);
@@ -436,8 +436,9 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
               suggestion={suggestion}
               onAccept={() => suggestion && commit(suggestion, input)}
               onDecline={() => {
+                // Not the list's closest answer: it may still be a real one, so the back room checks it.
                 setSuggestion(null);
-                reject(input.trim());
+                void check(input.trim(), true);
               }}
               remaining={remaining}
               relaxed={relaxed}
