@@ -299,6 +299,62 @@ export function chartHits(): Promise<ChartHit[]> {
   return charts;
 }
 
+/** Billboard 200 number-one albums for a year from Wikipedia, one entry per album. Empty if the table doesn't parse. */
+export async function numberOneAlbums(year: number): Promise<{ name: string; artists: string }[]> {
+  const d = (await wiki({ action: "parse", page: `List of Billboard 200 number-one albums of ${year}`, prop: "wikitext", redirects: "1" })) as { parse?: { wikitext?: string } };
+  return parseNumberOnes(d.parse?.wikitext ?? "");
+}
+
+/** The table on a "List of Billboard 200 number-one albums" page: the album cell is italic, the artist cell follows it. */
+export function parseNumberOnes(text: string): { name: string; artists: string }[] {
+  const start = text.indexOf("Issue date");
+  if (start < 0) return [];
+  const table = text.slice(start, text.indexOf("\n|}", start));
+  const plain = (s: string) =>
+    s
+      .replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, "")
+      .replace(/\{\{\s*sort\s*name\s*\|([^|}]*)\|([^|}]*)[^}]*\}\}/gi, "$1 $2")
+      .replace(/\{\{\s*(?:nowrap|small)\s*\|([^{}]*)\}\}/gi, "$1")
+      .replace(/\{\{'\s*\}\}/g, "'")
+      .replace(/\{\{[^{}]*\}\}/g, "")
+      .replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, "$1")
+      .replace(/<[^>]+>/g, "")
+      .replace(/'{2,}/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  // A cell's attributes (style=, rowspan=) end at the first lone "|" outside links and templates.
+  const content = (cell: string) => {
+    const m = cell.match(/^([^[{|]*=[^[{|]*)\|(?!\|)/);
+    return m ? cell.slice(m[0].length) : cell;
+  };
+  const out = new Map<string, { name: string; artists: string }>();
+  for (const row of table.split(/\n\|-/).slice(1)) {
+    const cells = row
+      .split("\n")
+      .filter((l) => /^\|(?![-}])/.test(l))
+      .map((l) => content(l.slice(1)));
+    const at = cells.findIndex((c) => /''/.test(c));
+    if (at < 0 || at + 1 >= cells.length) continue;
+    const name = plain(cells[at]);
+    const artists = plain(cells[at + 1]);
+    if (name && artists && !/^[\d,.]+$/.test(artists)) out.set(normalize(`${name}|${artists}`), { name, artists });
+  }
+  return [...out.values()];
+}
+
+type NumberOne = { name: string; artists: string; year: number };
+let numberOnes: Promise<NumberOne[]> | undefined;
+
+/** Every Billboard 200 number-one album since 2000: the acts people know from albums, not radio. */
+export function numberOneHits(): Promise<NumberOne[]> {
+  numberOnes ??= (async () => {
+    const out: NumberOne[] = [];
+    for (let y = 2000; y < new Date().getFullYear(); y++) out.push(...(await numberOneAlbums(y).catch(() => [])).map((a) => ({ ...a, year: y })));
+    return out;
+  })();
+  return numberOnes;
+}
+
 // Text-speak a player spells out. Whole words only; "4" only between words ("Moment 4 Life", not "4 Minutes").
 const SWAPS: Record<string, string> = { u: "you", ur: "your", r: "are", n: "and", tha: "the", da: "the", luv: "love", til: "until", "'til": "until" };
 const INNER: Record<string, string> = { "4": "for" };

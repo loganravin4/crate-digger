@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
+import { parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
 import { applyFixes, type Fix } from "../scripts/generate/lib/fixes.mts";
 import { creditChunks, smallListTiers, titleWords } from "../scripts/generate/lib/select.mts";
 import { problems } from "../scripts/generate/lib/validate.mts";
@@ -77,5 +78,48 @@ describe("selection helpers", () => {
     const five = smallListTiers(5);
     expect(five.filter((t) => t === "holy-grail")).toHaveLength(1);
     expect(five[0]).toBe("radio-edit");
+  });
+});
+
+describe("number-one albums", () => {
+  const page = `{| class="wikitable"
+|+Key
+|}
+{| class="wikitable sortable plainrowheaders"
+! scope=col| Issue date
+! scope=col| Album
+! scope=col| Artist(s)
+! scope=col| Units
+|-
+! scope="row" | {{dts|January 2}}
+|bgcolor=#FFFF99 rowspan="2"|''[[25 (Adele album)|25]]'' {{dagger}}
+| rowspan="2"|[[Adele]]
+| 825,000
+|<ref>{{cite web|url=https://www.example.com}}</ref>
+|-
+! scope="row" | {{dts|January 9}}
+| 1,160,000
+|-
+! scope="row" | {{dts|January 16}}
+|style="text-align: center;"|''[[Up! (album)|Up!]]''
+|style="text-align: center;"|{{Sortname|Shania|Twain}}
+| 459,000
+|-
+! scope="row" | {{dts|January 23}}
+| ''[[8 Mile: Music from and Inspired by the Motion Picture|8 Mile]]''
+| Soundtrack
+| 313,000
+|}`;
+
+  it("reads one entry per album, through rowspans, sort names and cell styles", () => {
+    expect(parseNumberOnes(page)).toEqual([
+      { name: "25", artists: "Adele" },
+      { name: "Up!", artists: "Shania Twain" },
+      { name: "8 Mile", artists: "Soundtrack" },
+    ]);
+  });
+
+  it("is empty without the table", () => {
+    expect(parseNumberOnes("no table here")).toEqual([]);
   });
 });
