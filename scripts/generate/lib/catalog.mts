@@ -89,7 +89,7 @@ export function cleanTitle(raw: string): string {
     const before = t;
     t = t.replace(/\s*[([][^)\]]*[)\]]\s*$/, "").trim();
     t = t.replace(/\s+-[^-]+-$/, "").trim(); // "Danger -Japanese Ver.-"
-    t = t.replace(/\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|mono|stereo|from|feat\.?|ft\.?|with|bonus|single|original|explicit|clean|recorded|soundtrack|theme)\b.*$/i, "").trim();
+    t = t.replace(/\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|remix(es)?|live|acoustic|unplugged|demo|instrumental|a ?cappella|sped up|slowed|session|rehearsal|mono|stereo|from|feat\.?|ft\.?|with|bonus|single|original|explicit|clean|recorded|soundtrack|theme)\b.*$/i, "").trim();
     t = t.replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/i, "").trim();
     if (t === before) break;
   }
