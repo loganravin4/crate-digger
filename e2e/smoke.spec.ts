@@ -71,6 +71,6 @@ for (const path of ["/privacy", "/accessibility"]) {
     const mail = page.locator('a[href^="mailto:"]').first();
     await expect(mail).toBeVisible();
     expect(await mail.getAttribute("href")).toMatch(/^mailto:[^@\s]+@[^@\s]+\.[a-z]+$/);
-    await expect(page.getByText("[contact email]")).toHaveCount(0);
+    expect(await page.locator("main").innerText()).not.toMatch(/\[[^\]]*\]/);
   });
 }

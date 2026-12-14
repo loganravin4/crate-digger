@@ -8,10 +8,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-// Draft: have a lawyer review before launch. Providers are placeholders to confirm.
+// Draft: have a lawyer review before launch. Confirm the provider list still matches LLM_PROVIDERS.
 export default function PrivacyPage() {
   return (
-    <NotesPage title="Privacy" updated="December 4, 2026">
+    <NotesPage title="Privacy" updated="December 14, 2026">
       <p>
         Crate Digger has no accounts, no ads, no third-party analytics, and no tracking across sites. We never ask for your
         name or email, and we don&rsquo;t sell or share personal information.
@@ -45,9 +45,16 @@ export default function PrivacyPage() {
       </p>
       <h2>Service providers</h2>
       <p>
-        The site is hosted by [hosting provider, e.g. Vercel] and guesses and reports are stored with [database provider,
-        e.g. Neon]. They process this data only to run the site for us. Like any website, the host may keep standard
-        request logs (such as IP address and browser type) for security and reliability.
+        The site is hosted by Vercel, and guesses and reports are stored with Neon. They process this data only to run
+        the site for us. Like any website, the host may keep standard request logs (such as IP address and browser type)
+        for security and reliability.
+      </p>
+      <p>
+        When you type an answer that isn&rsquo;t on our list, our server checks it before scoring it. It sends what you
+        typed, along with the prompt, to Deezer&rsquo;s music catalog and to Wikipedia&rsquo;s search, and it may ask an
+        AI model through Google&rsquo;s Gemini API, OpenRouter, or Cloudflare Workers AI. These requests come from our
+        server, not your browser, and carry no ID, IP address, or anything else about you; each provider handles them
+        under its own terms.
       </p>
       <h2>Your choices</h2>
       <p>
