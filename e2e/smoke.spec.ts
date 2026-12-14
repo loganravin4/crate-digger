@@ -64,3 +64,13 @@ test("a daily round: a miss, then a landed answer, logged once", async ({ page }
   expect(logged[0]).toMatchObject({ promptId: prompt!.id, matched: prompt!.answers[0].name, misses: ["zzqx not a record"] });
   expect(errors).toEqual([]);
 });
+
+for (const path of ["/privacy", "/accessibility"]) {
+  test(`${path} gives a contact address, not a placeholder`, async ({ page }) => {
+    await page.goto(path);
+    const mail = page.locator('a[href^="mailto:"]').first();
+    await expect(mail).toBeVisible();
+    expect(await mail.getAttribute("href")).toMatch(/^mailto:[^@\s]+@[^@\s]+\.[a-z]+$/);
+    await expect(page.getByText("[contact email]")).toHaveCount(0);
+  });
+}

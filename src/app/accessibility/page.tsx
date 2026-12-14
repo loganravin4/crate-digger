@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { NotesPage } from "@/components/NotesPage";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Accessibility",
@@ -23,7 +24,9 @@ export default function AccessibilityPage() {
       <h2>Known gaps</h2>
       <p>Answer matching covers English spellings; some transliterated names may not match yet.</p>
       <h2>Contact</h2>
-      <p>If something gets in your way, tell us at [contact email] and we&rsquo;ll fix it.</p>
+      <p>
+        If something gets in your way, tell us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we&rsquo;ll fix it.
+      </p>
     </NotesPage>
   );
 }

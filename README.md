@@ -14,7 +14,7 @@ npm run build && npm run lint
 - Each answer has a fixed `tier` (`src/lib/tiers.ts`): Radio Edit 10, Staff Pick 15, Album Track 30, B-Side 60, White Label 85, Holy Grail 100 (one per prompt).
 - The play scene is a three.js crate in `src/components/crate/`; sounds are synthesized in `src/lib/sound.ts`.
 - Daily deal: `src/lib/daily.ts` (same seven prompts per pack per local date, no repeats within a cycle). Matching: `src/lib/match.ts`.
-- Set `NEXT_PUBLIC_SITE_URL` in production for canonical, sitemap, and OG URLs.
+- Set `NEXT_PUBLIC_SITE_URL` in production for canonical, sitemap, and OG URLs, and `NEXT_PUBLIC_CONTACT_EMAIL` for the address the privacy and accessibility pages give players (a shared inbox or alias: it is public). Both are read in `src/lib/site.ts`. A Vercel production build stops without the contact address, and `/api/health` reports it missing.
 
 ## Answer judge and model keys
 

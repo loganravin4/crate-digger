@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Libre_Franklin } from "next/font/google";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -20,7 +21,7 @@ const description =
   "A daily music trivia game where the rarest correct answer scores the most. Seven prompts a day in General, Hip-Hop, and Pop.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
   title: { default: "Crate Digger, the daily music trivia game", template: "%s · Crate Digger" },
   description,
   applicationName: "Crate Digger",

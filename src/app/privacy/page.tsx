@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { NotesPage } from "@/components/NotesPage";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -7,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-// Draft: have a lawyer review before launch. Contact email and providers are placeholders to confirm.
+// Draft: have a lawyer review before launch. Providers are placeholders to confirm.
 export default function PrivacyPage() {
   return (
     <NotesPage title="Privacy" updated="December 4, 2026">
@@ -51,7 +52,7 @@ export default function PrivacyPage() {
       <h2>Your choices</h2>
       <p>
         Because what we receive carries only random IDs, we can&rsquo;t look it up by your name. You can still ask us
-        questions about your data, or ask us to delete something you sent, at [contact email]. We&rsquo;ll respond within
+        questions about your data, or ask us to delete something you sent, at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We&rsquo;ll respond within
         45 days.
       </p>
       <h2>Children</h2>
@@ -61,7 +62,9 @@ export default function PrivacyPage() {
         delete it.
       </p>
       <h2>Contact</h2>
-      <p>Questions: [contact email].</p>
+      <p>
+        Questions: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
     </NotesPage>
   );
 }
