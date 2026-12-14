@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
-import { firstYear, parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
+import { editionless, firstYear, parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
 import { applyFixes, type Fix } from "../scripts/generate/lib/fixes.mts";
 import { creditChunks, smallListTiers, titleWords } from "../scripts/generate/lib/select.mts";
 import { problems } from "../scripts/generate/lib/validate.mts";
@@ -139,5 +139,13 @@ describe("a song's first year", () => {
   it("ignores remasters, which date the reissue", () => {
     expect(firstYear([{ tags: " (2013 Remaster)", album: album("Hotel California", "2013-01-01") }])).toBeNull();
     expect(firstYear([{ tags: "", album: album("Fallen (20th Anniversary Edition)", "2023-01-01") }, { tags: "", album: album("Fallen", "2003-03-04") }])).toBe(2003);
+  });
+});
+
+describe("album editions", () => {
+  it("strips an edition tag, trailing period and all", () => {
+    expect(editionless("DAMN. COLLECTORS EDITION.")).toBe("DAMN.");
+    expect(editionless("1989 Deluxe")).toBe("1989");
+    expect(editionless("Lemonade")).toBe("Lemonade");
   });
 });
