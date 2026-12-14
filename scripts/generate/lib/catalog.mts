@@ -193,11 +193,11 @@ export type Release = {
 };
 
 /** "Born This Way The Tenth Anniversary" to "Born This Way". */
-function editionless(title: string): string {
+export function editionless(title: string): string {
   let t = cleanTitle(title);
   for (let before = ""; before !== t; ) {
     before = t;
-    t = t.replace(/\s+(deluxe|platinum|expanded|anniversary|special|complete|super deluxe|the tenth|reloaded|revisited|redux)$/i, "").replace(/\s+(\S+\s+){0,2}edition$/i, "");
+    t = t.replace(/\s+(deluxe|platinum|expanded|anniversary|special|complete|super deluxe|the tenth|reloaded|revisited|redux)$/i, "").replace(/\s+(\S+\s+){0,2}edition\.?$/i, "");
   }
   return t;
 }
