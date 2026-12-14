@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PackMeta } from "@/data/packs";
 import type { Prompt } from "@/data/types";
 import { normalize } from "@/lib/match";
@@ -156,8 +156,8 @@ export function BackCover({
       <CrateReview picks={picks} prompts={prompts} reportable={!practice} />
 
       <p className="mt-10 text-sm leading-relaxed text-paper-mute">
-        Tiers come from recent Wikipedia pageviews for each answer, read in context and hand-checked, with one holy grail
-        picked per prompt. They aren&rsquo;t live counts of players. Correct answers missing from our list are checked against a music catalog and still score.
+        Tiers come from Deezer plays and Billboard&rsquo;s year-end charts, with one holy grail per prompt. They
+        aren&rsquo;t live counts of players. Correct answers missing from our list are checked against a music catalog and still score.
         {!practice && ` A new ${meta.name} set drops at midnight.`}
       </p>
     </main>
@@ -240,17 +240,24 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
   const rows = useMemo(() => {
     if (!prompt) return [];
     const order = [...TIER_IDS].reverse();
-    return [...prompt.answers]
-      .map((a) => ({ name: a.name, tier: tierOf(a), keys: [a.name, ...(a.aliases ?? [])].map(normalize) }))
-      .sort((x, y) => order.indexOf(x.tier) - order.indexOf(y.tier) || x.name.localeCompare(y.name));
-  }, [prompt]);
+    const list = prompt.answers.map((a) => ({ name: a.name, tier: tierOf(a), keys: [a.name, ...(a.aliases ?? [])].map(normalize), backRoom: false }));
+    // An answer the back room confirmed (/api/judge) isn't in our list yet: it files in with its tier.
+    if (pick?.matched && pick.tier && !list.some((r) => r.name === pick.matched))
+      list.push({ name: pick.matched, tier: pick.tier, keys: [normalize(pick.matched)], backRoom: true });
+    return list.sort((x, y) => order.indexOf(x.tier) - order.indexOf(y.tier) || x.name.localeCompare(y.name));
+  }, [prompt, pick]);
   const q = normalize(query);
   const shown = q ? rows.filter((r) => r.keys.some((k) => k.includes(q))) : rows;
-  // An answer the back room confirmed (/api/judge) isn't in our list; show it on its own above the list.
-  const extra =
-    pick?.matched && pick.tier && !rows.some((r) => r.name === pick.matched) && (!q || normalize(pick.matched).includes(q))
-      ? { name: pick.matched, tier: pick.tier }
-      : null;
+
+  // Open each track's crate at the player's own answer.
+  const listRef = useRef<HTMLUListElement>(null);
+  const mineRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const mine = mineRef.current;
+    if (!list) return;
+    list.scrollTop = mine ? mine.offsetTop - list.clientHeight / 2 + mine.clientHeight / 2 : 0;
+  }, [active]);
 
   if (!pick) return null;
   return (
@@ -323,31 +330,25 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
         <p className="smallprint mt-2 text-paper-mute" aria-live="polite">
           {q ? `${shown.length} of ${rows.length} match` : `${rows.length} answers`}
         </p>
-        <ul tabIndex={0} aria-label="Answers" className="mt-2 max-h-[26rem] overflow-y-auto overscroll-contain border-t border-ink-3">
-          {extra && (
-            <li className="grid grid-cols-[1.25rem_1fr_auto] items-center gap-3 border-b border-ink-2 bg-ink-2 px-1 py-2">
-              <TierMark tier={extra.tier} className="size-4" />
-              <span className="min-w-0 break-words text-sm font-semibold text-paper">
-                {extra.name}
-                <span className="smallprint ml-2 text-[var(--alert)]">Yours</span>
-                <span className="smallprint ml-2 text-paper-mute">Not on our list, checked in the back room</span>
-              </span>
-              <span className="smallprint tnum whitespace-nowrap text-paper-mute">
-                {TIERS[extra.tier].label} · {TIERS[extra.tier].points}
-              </span>
-            </li>
-          )}
+        <ul
+          ref={listRef}
+          tabIndex={0}
+          aria-label="Answers"
+          className="relative mt-2 max-h-[26rem] overflow-y-auto overscroll-contain border-t border-ink-3 pr-3 [scrollbar-gutter:stable]"
+        >
           {shown.map((r) => {
             const mine = r.name === pick.matched;
             return (
               <li
                 key={r.name}
+                ref={mine ? mineRef : undefined}
                 className={`grid grid-cols-[1.25rem_1fr_auto] items-center gap-3 border-b border-ink-2 px-1 py-2 ${mine ? "bg-ink-2" : ""}`}
               >
                 <TierMark tier={r.tier} className="size-4" />
                 <span className={`min-w-0 break-words text-sm ${mine ? "font-semibold text-paper" : "text-paper-dim"}`}>
                   {r.name}
                   {mine && <span className="smallprint ml-2 text-[var(--alert)]">Yours</span>}
+                  {r.backRoom && <span className="smallprint ml-2 text-paper-mute">Checked in the back room</span>}
                 </span>
                 <span className="smallprint tnum whitespace-nowrap text-paper-mute">
                   {TIERS[r.tier].label} · {TIERS[r.tier].points}
@@ -355,7 +356,7 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
               </li>
             );
           })}
-          {shown.length === 0 && !extra && <li className="py-4 text-sm text-paper-mute">Nothing in this crate matches “{query}”.</li>}
+          {shown.length === 0 && <li className="py-4 text-sm text-paper-mute">Nothing in this crate matches “{query}”.</li>}
         </ul>
         </>
         )}
