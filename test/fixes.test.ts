@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
-import { parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
+import { firstYear, parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
 import { applyFixes, type Fix } from "../scripts/generate/lib/fixes.mts";
 import { creditChunks, smallListTiers, titleWords } from "../scripts/generate/lib/select.mts";
 import { problems } from "../scripts/generate/lib/validate.mts";
@@ -121,5 +121,23 @@ describe("number-one albums", () => {
 
   it("is empty without the table", () => {
     expect(parseNumberOnes("no table here")).toEqual([]);
+  });
+});
+
+describe("a song's first year", () => {
+  const album = (title: string, release_date: string, record_type = "album") => ({ id: 1, title, release_date, record_type });
+
+  it("is the earliest of its versions", () => {
+    expect(firstYear([{ tags: "", album: album("Deluxe", "2016-05-01") }, { tags: "", album: album("Lemonade", "2016-04-23") }, { tags: "", album: album("Single", "2015-12-01", "single") }])).toBe(2015);
+  });
+
+  it("ignores compilations, which date the collection", () => {
+    expect(firstYear([{ tags: "", album: album("Greatest Hits", "2004-01-01") }, { tags: "", album: album("Hits", "2010-01-01", "compile") }])).toBeNull();
+    expect(firstYear([{ tags: "", album: album("The Very Best Of", "2002-01-01") }, { tags: "", album: album("Moondance", "2001-03-01") }])).toBe(2001);
+  });
+
+  it("ignores remasters, which date the reissue", () => {
+    expect(firstYear([{ tags: " (2013 Remaster)", album: album("Hotel California", "2013-01-01") }])).toBeNull();
+    expect(firstYear([{ tags: "", album: album("Fallen (20th Anniversary Edition)", "2023-01-01") }, { tags: "", album: album("Fallen", "2003-03-04") }])).toBe(2003);
   });
 });

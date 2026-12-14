@@ -387,21 +387,119 @@ export function autoAliases(name: string): string[] {
 export const hasWord = (title: string, word: string) =>
   new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(title.normalize("NFKC"));
 
+/** Tags that say a release is an old song put out again. */
+const REISSUE = /\bremaster(ed)?\b|\banniversary\b|\breissue\b|\bre-?release\b/i;
+/** Albums whose date says when the collection came out, not the song. */
+const COMPILATION = /greatest hits|\bbest of\b|\bhits\b|collection|essentials?\b|anthology|\bgold\b|\bicon\b|number ones|very best|definitive|ultimate|\bplatinum\b|\bnow\b.*\bmusic\b/i;
+
+/** The year a song first came out: the earliest of its artist's versions. Compilations and remasters date the reissue, not the song, so they don't count; null when nothing else dates it. */
+export function firstYear(versions: { tags: string; album?: DeezerAlbum | null }[]): number | null {
+  const years = versions
+    .filter((v) => v.album && v.album.record_type !== "compile" && !COMPILATION.test(v.album.title) && !REISSUE.test(v.tags) && !REISSUE.test(v.album.title))
+    .map((v) => Number(v.album!.release_date?.slice(0, 4) ?? 0))
+    .filter((y) => y > 0);
+  return years.length ? Math.min(...years) : null;
+}
+
+/** Fans an artist needs for a song of theirs in a word crate: past game soundtracks and anonymous uploads. */
+export const WORD_ARTIST_FANS = 100_000;
+
+export type DatedSong = { name: string; rank: number; year: number };
+const catalogs = new Map<number, Promise<DatedSong[]>>();
+
+/** An act's own songs, each dated by the earliest of its releases that carries it, compilations and reissues aside. */
+export function datedSongs(artistId: number): Promise<DatedSong[]> {
+  if (!catalogs.has(artistId))
+    catalogs.set(
+      artistId,
+      (async () => {
+        const albums = (await all<DeezerAlbum>(`/artist/${artistId}/albums`, {}, 400)).filter(
+          (a) => !SKIP_RELEASE.test(a.title) && !REISSUE.test(a.title) && !COMPILATION.test(a.title) && a.record_type !== "compile",
+        );
+        const lists = await parallel(albums, (a) => all<DeezerTrack>(`/album/${a.id}/tracks`, {}, 300).catch(() => [] as DeezerTrack[]));
+        const songs = new Map<string, DatedSong>();
+        for (const [i, album] of albums.entries()) {
+          const year = Number(album.release_date?.slice(0, 4) ?? 0);
+          if (!year) continue;
+          for (const t of lists[i]) {
+            if (t.artist?.id !== artistId) continue;
+            const short = t.title_short || t.title;
+            const name = cleanTitle(short);
+            const tags = `${short.slice(name.length)} ${t.title_version ?? ""} ${t.title.slice(short.length)}`;
+            const key = normalize(name);
+            if (!key || NOT_SONG.test(name) || OFFENSIVE.test(name)) continue;
+            const prev = songs.get(key);
+            const clean = !VARIANT.test(tags) && !REISSUE.test(tags);
+            // A remaster dates the reissue, not the song; the earliest other release dates it.
+            const dated = REISSUE.test(tags) ? Infinity : year;
+            if (!prev) songs.set(key, { name, rank: clean ? (t.rank ?? 0) : -1, year: dated });
+            else {
+              prev.year = Math.min(prev.year, dated);
+              if (clean && (t.rank ?? 0) > prev.rank) prev.rank = t.rank ?? 0;
+            }
+          }
+        }
+        return [...songs.values()].filter((s) => s.rank >= 0 && Number.isFinite(s.year));
+      })().catch(() => []),
+    );
+  return catalogs.get(artistId)!;
+}
+
+/** Whether a charted hit first came out before `since`: a holiday standard or a viral oldie charts decades later. */
+export async function releasedBefore(title: string, artists: string, since: number): Promise<boolean> {
+  const lead = artists.split(/\s+(?:featuring|feat\.?|ft\.?|with|and|&|x)\s+|,/i)[0].trim();
+  const found = (await get<Page<DeezerTrack>>("/search", { q: `track:"${title.replace(/"/g, "")}" artist:"${lead.replace(/"/g, "")}"`, limit: 25 }).catch(() => ({}) as Page<DeezerTrack>)).data ?? [];
+  const mine = found
+    .filter((t) => normalize(cleanTitle(t.title_short || t.title)) === normalize(cleanTitle(title)) && normalize(t.artist?.name ?? "") === normalize(lead))
+    .slice(0, 6);
+  // Compilations and remasters only ever date a song later, so any version before `since` settles it.
+  const albums = await parallel(mine, (t) => (t.album?.id ? get<DeezerAlbum>(`/album/${t.album.id}`).catch(() => null) : Promise.resolve(null)));
+  return albums.some((a) => {
+    const y = Number(a?.release_date?.slice(0, 4) ?? 0);
+    return y > 0 && y < since;
+  });
+}
+
+/** Songs with the word in the title from the given acts' own releases since `since`, best known first. */
+export async function actWordSongs(word: string, since: number, artistIds: number[]): Promise<Song[]> {
+  const best = new Map<string, Song>();
+  for (const list of await parallel(artistIds, datedSongs))
+    for (const s of list) {
+      if (s.year < since || !hasWord(s.name, word)) continue;
+      const key = normalize(s.name);
+      if ((best.get(key)?.rank ?? -1) < s.rank) best.set(key, { name: s.name, rank: s.rank, deep: true });
+    }
+  return [...best.values()].sort((a, b) => b.rank - a.rank);
+}
+
 export async function wordSongs(word: string, since: number, dated = 250): Promise<Song[]> {
   const whole = { test: (t: string) => hasWord(t, word) };
-  const best = new Map<string, { name: string; rank: number; album?: number }>();
+  type Version = { artist?: number; album?: number; tags: string };
+  const best = new Map<string, { name: string; rank: number; artist?: number; versions: Version[] }>();
   for (const t of await all<DeezerTrack>("/search", { q: `track:"${word}"` }, 1000)) {
     const short = t.title_short || t.title;
     const name = cleanTitle(short);
     const tags = `${short.slice(name.length)} ${t.title_version ?? ""} ${t.title.slice(short.length)}`;
     const key = normalize(name);
-    if (!key || !whole.test(name) || VARIANT.test(tags) || NOT_SONG.test(name) || OFFENSIVE.test(name) || KARAOKE.test(`${t.title} ${t.artist?.name ?? ""}`)) continue;
-    const prev = best.get(key);
-    if (!prev || (t.rank ?? 0) > prev.rank) best.set(key, { name: prev?.name ?? name, rank: t.rank ?? 0, album: t.album?.id });
+    if (!key || !whole.test(name) || NOT_SONG.test(name) || OFFENSIVE.test(name) || KARAOKE.test(`${t.title} ${t.artist?.name ?? ""}`)) continue;
+    const song = best.get(key) ?? { name, rank: -1, versions: [] };
+    // Every version dates the song, a remaster included; only a clean one can be the answer.
+    song.versions.push({ artist: t.artist?.id, album: t.album?.id, tags });
+    if (!VARIANT.test(tags) && !REISSUE.test(tags) && (t.rank ?? 0) > song.rank) Object.assign(song, { rank: t.rank ?? 0, artist: t.artist?.id });
+    best.set(key, song);
   }
-  const top = [...best.values()].sort((a, b) => b.rank - a.rank).slice(0, dated);
-  const albums = await parallel(top, (s) => (s.album ? get<DeezerAlbum>(`/album/${s.album}`).catch(() => null) : Promise.resolve(null)));
-  return top.filter((_, i) => Number(albums[i]?.release_date?.slice(0, 4) ?? 0) >= since).map((s) => ({ name: s.name, rank: s.rank, deep: true }));
+  const top = [...best.values()]
+    .filter((s) => s.rank >= 0)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, dated);
+  // Like the judge: the lead artist's versions, a few of them, earliest first.
+  const years = await parallel(top, async (s) => {
+    const mine = s.versions.filter((v) => v.artist === s.artist && v.album).slice(0, 4);
+    const albums = await Promise.all(mine.map((v) => get<DeezerAlbum>(`/album/${v.album}`).catch(() => null)));
+    return firstYear(mine.map((v, i) => ({ tags: v.tags, album: albums[i] })));
+  });
+  const fans = await parallel(top, async (s) => (s.artist ? ((await artistById(s.artist))?.nb_fan ?? 0) : 0));
+  return top.filter((_, i) => (years[i] ?? 0) >= since && fans[i] >= WORD_ARTIST_FANS).map((s) => ({ name: s.name, rank: s.rank, deep: true }));
 }
 
 const KARAOKE = /karaoke|backing track|jam track|music track|\d+\s?bpm|in the style of|originally performed|made famous|tribute/i;

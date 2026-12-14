@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { Answer, Check, Prompt } from "../../src/data/types.ts";
-import { artistById, artistReleases, type Release, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, hasWord, wordSongs, yearEndHits } from "./lib/catalog.mts";
+import { actWordSongs, releasedBefore, artistById, artistReleases, type Release, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, hasWord, wordSongs, yearEndHits } from "./lib/catalog.mts";
 import { locked, openDb, writeCurated } from "./lib/db.mts";
 import { packProblems } from "./lib/validate.mts";
 import { applyFixes, loadFixes } from "./lib/fixes.mts";
@@ -46,19 +46,21 @@ type Spec =
   | { kind: "albums"; act: Act }
   | { kind: "members"; act: Act; members: Member[] }
   | { kind: "year"; year: number }
-  | { kind: "word"; word: string };
+  | { kind: "word"; word: string; acts: number[] };
 
 /** Every pack's prompts, as the data picks them. Each word and year belongs to one pack, so no two packs deal the same prompt. */
 async function specs(): Promise<Record<Pack, Spec[]>> {
   const s = await select(log);
   const out = {} as Record<Pack, Spec[]>;
+  // Every act with a song prompt: their own catalogs are the word crates' long tail.
+  const acts = [...new Set(PACK_IDS.flatMap((p) => s.songs[p].map((a) => a.id)))];
   for (const pack of PACK_IDS)
     out[pack] = [
       ...s.songs[pack].map((act): Spec => ({ kind: "songs", act })),
       ...s.albums[pack].map((act): Spec => ({ kind: "albums", act })),
       ...s.groups[pack].map((g): Spec => ({ kind: "members", act: g.act, members: g.members })),
       ...(pack === "general" ? s.years.map((year): Spec => ({ kind: "year", year })) : []),
-      ...s.words[pack].map((word): Spec => ({ kind: "word", word })),
+      ...s.words[pack].map((word): Spec => ({ kind: "word", word, acts })),
     ];
   return out;
 }
@@ -154,9 +156,13 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
   if (spec.kind === "word") {
     const id = `${pack}-c-word-${slug(spec.word)}`;
     // Year-end hits with the word lead, best placed first: Deezer's search ranks a lot of filler above them.
-    const charted = (await chartHits())
+    const charting = (await chartHits())
       .filter((h) => h.year >= SINCE && hasWord(cleanTitle(h.name), spec.word))
       .sort((a, b) => a.position - b.position || b.year - a.year);
+    // Charting since 2000 isn't coming out since 2000: "Last Christmas" is from 1984.
+    const old = await Promise.all(charting.map((h) => releasedBefore(h.name, h.artists, SINCE)));
+    const charted = charting.filter((_, i) => !old[i]);
+    if (old.some(Boolean)) log(`    older than ${SINCE}: ${charting.filter((_, i) => old[i]).map((h) => h.name).join(", ")}`);
     const seen = new Set<string>();
     const ranked: Ranked[] = [];
     for (const h of charted) {
@@ -166,7 +172,8 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
       ranked.push({ name, views: 10_000_000 - h.position, fits: true });
     }
     const chartedN = ranked.length;
-    for (const s of await wordSongs(spec.word, SINCE)) {
+    // Then the picked acts' own songs, dated by first release; then Deezer's search for the rest.
+    for (const s of [...(await actWordSongs(spec.word, SINCE, spec.acts)), ...(await wordSongs(spec.word, SINCE))]) {
       if (seen.has(normalize(s.name))) continue;
       seen.add(normalize(s.name));
       ranked.push({ name: s.name, views: s.rank, fits: true });
