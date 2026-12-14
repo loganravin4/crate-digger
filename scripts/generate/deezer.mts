@@ -18,11 +18,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { Answer, Check, Prompt } from "../../src/data/types.ts";
-import { actWordSongs, releasedBefore, artistById, artistReleases, type Release, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, hasWord, wordSongs, yearEndHits } from "./lib/catalog.mts";
+import { actWordSongs, OFFENSIVE, releasedBefore, artistById, artistReleases, type Release, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, findWord, wordSongs, yearEndHits } from "./lib/catalog.mts";
 import { locked, openDb, writeCurated } from "./lib/db.mts";
 import { packProblems } from "./lib/validate.mts";
 import { applyFixes, loadFixes } from "./lib/fixes.mts";
-import { type Act, type Member, select, SINCE } from "./lib/select.mts";
+import { type Act, type Member, select, SINCE, THEMES, type ThemeId } from "./lib/select.mts";
 import { normalize } from "./lib/wiki.mts";
 import { assignTiers } from "./tier.mts";
 import { PACK_IDS, type Pack, type TierId } from "./lib/types.mts";
@@ -46,7 +46,8 @@ type Spec =
   | { kind: "albums"; act: Act }
   | { kind: "members"; act: Act; members: Member[] }
   | { kind: "year"; year: number }
-  | { kind: "word"; word: string; acts: number[] };
+  | { kind: "word"; word: string; acts: number[] }
+  | { kind: "theme"; theme: ThemeId; acts: number[] };
 
 /** Every pack's prompts, as the data picks them. Each word and year belongs to one pack, so no two packs deal the same prompt. */
 async function specs(): Promise<Record<Pack, Spec[]>> {
@@ -61,6 +62,7 @@ async function specs(): Promise<Record<Pack, Spec[]>> {
       ...s.groups[pack].map((g): Spec => ({ kind: "members", act: g.act, members: g.members })),
       ...(pack === "general" ? s.years.map((year): Spec => ({ kind: "year", year })) : []),
       ...s.words[pack].map((word): Spec => ({ kind: "word", word, acts })),
+      ...s.themes[pack].map((theme): Spec => ({ kind: "theme", theme, acts })),
     ];
   return out;
 }
@@ -153,11 +155,15 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
     return { prompt: { id, text: `Name a member of ${spec.act.name}`, rule: "Past or present members", check, answers }, tail: [], note: `${answers.length} members` };
   }
 
-  if (spec.kind === "word") {
-    const id = `${pack}-c-word-${slug(spec.word)}`;
+  if (spec.kind === "word" || spec.kind === "theme") {
+    // A word prompt is a theme of one word; a theme ("a color") is any of its words.
+    const words: readonly string[] = spec.kind === "word" ? [spec.word] : THEMES[spec.theme].words;
+    const what = spec.kind === "word" ? `"${spec.word}"` : spec.theme;
+    const id = spec.kind === "word" ? `${pack}-c-word-${slug(spec.word)}` : `${pack}-c-theme-${spec.theme}`;
     // Year-end hits with the word lead, best placed first: Deezer's search ranks a lot of filler above them.
     const charting = (await chartHits())
-      .filter((h) => h.year >= SINCE && hasWord(cleanTitle(h.name), spec.word))
+      // The same titles every other prompt leaves out.
+      .filter((h) => h.year >= SINCE && findWord(cleanTitle(h.name), words) && !OFFENSIVE.test(h.name))
       .sort((a, b) => a.position - b.position || b.year - a.year);
     // Charting since 2000 isn't coming out since 2000: "Last Christmas" is from 1984.
     const old = await Promise.all(charting.map((h) => releasedBefore(h.name, h.artists, SINCE)));
@@ -172,8 +178,9 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
       ranked.push({ name, views: 10_000_000 - h.position, fits: true });
     }
     const chartedN = ranked.length;
-    // Then the picked acts' own songs, dated by first release; then Deezer's search for the rest.
-    for (const s of [...(await actWordSongs(spec.word, SINCE, spec.acts)), ...(await wordSongs(spec.word, SINCE))]) {
+    // Then the picked acts' own songs, dated by first release; then, for one word, Deezer's search for the rest.
+    const searched = spec.kind === "word" ? await wordSongs(spec.word, SINCE) : [];
+    for (const s of [...(await actWordSongs(words, SINCE, spec.acts)), ...searched]) {
       if (seen.has(normalize(s.name))) continue;
       seen.add(normalize(s.name));
       ranked.push({ name: s.name, views: s.rank, fits: true });
@@ -184,8 +191,18 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
     const radioN = Math.max(3, Math.min(8, Math.round(list.length * 0.06)));
     const deep = new Set(ranked.slice(radioN, chartedN).map((r) => r.name));
     if (deep.size) for (const r of ranked) r.fits = deep.has(r.name);
-    if (list.length < WORD_MIN) return log(`  ✗ "${spec.word}": only ${list.length} songs from ${SINCE} on`), null;
+    if (list.length < WORD_MIN) return log(`  ✗ ${what}: only ${list.length} songs from ${SINCE} on`), null;
     const out = finish(id, list, SONG_GRAIL_FLOOR);
+    if (spec.kind === "theme") {
+      const t = THEMES[spec.theme];
+      const check: Check = { kind: "theme-track", theme: t.label.replace(/^(a|an|something in the) /, ""), words: [...t.words], since: SINCE };
+      const some = t.words.filter((w) => w !== "#").slice(0, 3).map((w) => w[0].toUpperCase() + w.slice(1));
+      return {
+        prompt: { id, text: `Name a song with ${t.label} in the title`, rule: `${some.join(", ")}… in a song from ${SINCE} on`, check, answers: out.answers },
+        tail: out.tail,
+        note: `${list.length} songs · Radio Edit: ${out.radio.join(", ")} · Holy Grail: ${out.grail}`,
+      };
+    }
     const check: Check = { kind: "word-track", word: spec.word, since: SINCE };
     return {
       prompt: { id, text: `Name a song with "${spec.word}" in the title`, rule: WORD_RULE, check, answers: out.answers },
@@ -262,6 +279,7 @@ if (opt.select) {
 ${pack}`);
     for (const k of ["songs", "albums", "members"] as const) log(`  ${k}: ${by(k).map((s) => ("act" in s ? s.act.name : "")).join(", ")}`);
     log(`  words: ${by("word").map((s) => (s.kind === "word" ? s.word : "")).join(", ")}`);
+    log(`  themes: ${by("theme").map((s) => (s.kind === "theme" ? s.theme : "")).join(", ")}`);
   }
   process.exit(0);
 }
@@ -275,7 +293,7 @@ for (const pack of packs) {
   for (const spec of SPECS[pack]) {
     if (opt.only && !("act" in spec && normalize(spec.act.name) === normalize(opt.only))) continue;
     if (opt.kind && spec.kind !== opt.kind) continue;
-    const label = "act" in spec ? `${spec.kind} ${spec.act.name}` : spec.kind === "year" ? `year ${spec.year}` : `word ${spec.word}`;
+    const label = "act" in spec ? `${spec.kind} ${spec.act.name}` : spec.kind === "year" ? `year ${spec.year}` : spec.kind === "theme" ? `theme ${spec.theme}` : `word ${spec.word}`;
     process.stderr.write(`  ${label}… `);
     // One act Deezer can't serve skips its prompt; it doesn't sink the pack.
     const b = await build(pack, spec).catch((e: Error) => (log(`✗ ${e.message}`), null));

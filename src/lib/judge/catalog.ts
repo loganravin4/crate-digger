@@ -4,6 +4,7 @@
 import type { Check } from "@/data/types";
 import { artistAlbums, artistTop, deezer, getAlbum, searchTracks, type DeezerTrack } from "@/lib/catalog/deezer";
 import type { TierId } from "@/lib/tiers";
+import { findWord, hasWord } from "@/lib/words";
 import { sameTitle } from "./text";
 import { clampTier, tierFromFans, tierFromPosition, tierFromRank } from "./tier";
 
@@ -101,13 +102,24 @@ async function yearTrack(check: Extract<Check, { kind: "year-track" }>, guess: s
   return { kind: "miss", hint: years.length ? `Deezer has “${display(lead)}” by ${lead.artist?.name}, dated ${years.join(", ")}.` : undefined };
 }
 
-/** The word as a whole word, case and accents aside: "Heartless" doesn't have "heart" in it. */
-export const hasWord = (title: string, word: string) =>
-  new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(title.normalize("NFKC"));
+export { hasWord };
 
 async function wordTrack(check: Extract<Check, { kind: "word-track" }>, guess: string): Promise<CatalogResult> {
   // Settled without a lookup: the rule is about the title the player typed.
   if (!hasWord(guess, check.word)) return { kind: "mismatch", reason: `That title doesn’t have “${check.word}” in it.` };
+  return sinceTrack(check.since, guess);
+}
+
+async function themeTrack(check: Extract<Check, { kind: "theme-track" }>, guess: string): Promise<CatalogResult> {
+  if (!findWord(guess, check.words)) {
+    const some = check.words.filter((w) => w !== "#").slice(0, 5);
+    return { kind: "mismatch", reason: `That title has no ${check.theme} we count (${some.join(", ")}…).` };
+  }
+  return sinceTrack(check.since, guess);
+}
+
+/** A real track that first came out in `since` or later. */
+async function sinceTrack(since: number, guess: string): Promise<CatalogResult> {
   const found = (await deezer<Page>("/search", { q: guess.replace(/"/g, ""), limit: 15 })).data ?? [];
   const matches = found.filter((t) => titleMatches(guess, t) && !KARAOKE.test(t.title) && !KARAOKE.test(t.artist?.name ?? "")).sort(byRank);
   if (!matches.length) return { kind: "miss" };
@@ -121,8 +133,8 @@ async function wordTrack(check: Extract<Check, { kind: "word-track" }>, guess: s
   if (!years.length) return { kind: "miss" };
   // The earliest release is the song's year; reissues only ever date it later.
   const first = Math.min(...years);
-  if (first >= check.since) return { kind: "hit", name: display(lead), tier: clampTier(tierFromRank(lead.rank)) };
-  return { kind: "mismatch", reason: `That one’s from ${first}; this crate starts in ${check.since}.` };
+  if (first >= since) return { kind: "hit", name: display(lead), tier: clampTier(tierFromRank(lead.rank)) };
+  return { kind: "mismatch", reason: `That one’s from ${first}; this crate starts in ${since}.` };
 }
 
 export async function checkCatalog(check: Check | undefined, guess: string): Promise<CatalogResult> {
@@ -131,5 +143,6 @@ export async function checkCatalog(check: Check | undefined, guess: string): Pro
   if (check.kind === "artist-album") return artistAlbum(check, guess);
   if (check.kind === "year-track") return yearTrack(check, guess);
   if (check.kind === "word-track") return wordTrack(check, guess);
+  if (check.kind === "theme-track") return themeTrack(check, guess);
   return { kind: "miss" };
 }

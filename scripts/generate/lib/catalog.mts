@@ -383,9 +383,9 @@ export function autoAliases(name: string): string[] {
  * Songs released from `since` on with a word in the title, best ranked first. Deezer search has no
  * date filter, so the best-ranked `dated` titles are dated by their album; the rest are dropped.
  */
-/** The same whole-word rule as the judge (src/lib/judge/catalog.ts hasWord): "Heartless" doesn't have "heart". */
-export const hasWord = (title: string, word: string) =>
-  new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(title.normalize("NFKC"));
+// The same whole-word rule as the judge: "Heartless" doesn't have "heart".
+import { findWord, hasWord } from "../../../src/lib/words.ts";
+export { findWord, hasWord };
 
 /** Tags that say a release is an old song put out again. */
 const REISSUE = /\bremaster(ed)?\b|\banniversary\b|\breissue\b|\bre-?release\b/i;
@@ -460,12 +460,12 @@ export async function releasedBefore(title: string, artists: string, since: numb
   });
 }
 
-/** Songs with the word in the title from the given acts' own releases since `since`, best known first. */
-export async function actWordSongs(word: string, since: number, artistIds: number[]): Promise<Song[]> {
+/** Songs with one of the words in the title from the given acts' own releases since `since`, best known first. */
+export async function actWordSongs(words: readonly string[], since: number, artistIds: number[]): Promise<Song[]> {
   const best = new Map<string, Song>();
   for (const list of await parallel(artistIds, datedSongs))
     for (const s of list) {
-      if (s.year < since || !hasWord(s.name, word)) continue;
+      if (s.year < since || !findWord(s.name, words)) continue;
       const key = normalize(s.name);
       if ((best.get(key)?.rank ?? -1) < s.rank) best.set(key, { name: s.name, rank: s.rank, deep: true });
     }
