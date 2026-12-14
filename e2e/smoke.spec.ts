@@ -34,6 +34,13 @@ test("a daily round: a miss, then a landed answer, logged once", async ({ page }
     logged.push(route.request().postDataJSON());
     await route.fulfill({ json: { ok: true } });
   });
+  // The back room calls Deezer and a model, which this test doesn't need and can't wait on (the judge
+  // has its own tests): a guess off the list is a plain miss here.
+  const judged: unknown[] = [];
+  await page.route("**/api/judge", async (route) => {
+    judged.push(route.request().postDataJSON());
+    await route.fulfill({ json: { verdict: "wrong" } });
+  });
 
   await page.goto("/play/general");
   await page.getByRole("button", { name: "Drop the needle" }).click();
@@ -49,6 +56,7 @@ test("a daily round: a miss, then a landed answer, logged once", async ({ page }
   await input.fill("zzqx not a record");
   await input.press("Enter");
   await expect(page.getByText(/isn.t in this crate/)).toBeVisible();
+  expect(judged).toEqual([{ promptId: prompt!.id, guess: "zzqx not a record" }]);
 
   await input.fill(prompt!.answers[0].name);
   await input.press("Enter");
