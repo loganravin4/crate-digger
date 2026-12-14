@@ -26,7 +26,7 @@ export const RULES = {
   /** A number-one album counts as this many hits when ranking acts. */
   numberOneWeight: 2,
   /** Song prompts per pack, biggest acts first. */
-  songs: { general: 60, hiphop: 70, pop: 70 } as Record<Pack, number>,
+  songs: { general: 60, hiphop: 80, pop: 70 } as Record<Pack, number>,
   /** General is the whole shop: it also takes this many of the biggest Hip-Hop and Pop acts. */
   generalStars: 15,
   /** Album prompts tried per pack, biggest acts first; acts with fewer than five studio albums drop out. */
@@ -35,8 +35,8 @@ export const RULES = {
   wordMin: 8,
   wordMax: 120,
   words: 12,
-  /** Members a group needs for a members prompt; past `groupMax` it's a rotating lineup, not a band people can name. */
-  groupMin: 3,
+  /** Members a group needs for a members prompt (two only for an act Wikidata calls a duo); past `groupMax` it's a rotating lineup, not a band people can name. */
+  groupMin: 2,
   groupMax: 10,
 };
 
@@ -125,6 +125,16 @@ async function members(acts: Act[]): Promise<Group[]> {
       OPTIONAL { ?member skos:altLabel ?alt FILTER(lang(?alt) = "en") }
       SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
     } GROUP BY ?deezer ?member ?memberLabel ?memberDeezer ?links`).catch(() => []);
+    // Two listed members is a duo only when Wikidata says so; otherwise it's a band it half-lists.
+    const duos = new Set(
+      (
+        await sparql(`SELECT DISTINCT ?deezer WHERE {
+      VALUES ?deezer { ${batch.map((a) => `"${a.id}"`).join(" ")} }
+      ?group wdt:P2722 ?deezer ; wdt:P31 ?kind .
+      ?kind rdfs:label ?kindLabel FILTER(lang(?kindLabel) = "en" && CONTAINS(LCASE(?kindLabel), "duo"))
+    }`).catch(() => [])
+      ).map((r) => r.deezer),
+    );
     for (const act of batch) {
       const mine = rows.filter((r) => r.deezer === String(act.id) && r.memberLabel && !/^Q\d+$/.test(r.memberLabel));
       const byName = new Map<string, { name: string; deezer?: string; links: number; alts: string[] }>();
@@ -135,7 +145,7 @@ async function members(acts: Act[]): Promise<Group[]> {
         else prev.deezer ??= r.memberDeezer;
       }
       const list = [...byName.values()];
-      if (list.length < RULES.groupMin || list.length > RULES.groupMax) continue;
+      if (list.length < RULES.groupMin || list.length > RULES.groupMax || (list.length === 2 && !duos.has(String(act.id)))) continue;
       // Best known first: Wikipedias that write about a member, then the fans of their own solo career.
       const fans = await parallel(list, async (m) => (m.deezer ? ((await artistById(m.deezer))?.nb_fan ?? 0) : 0));
       // The member the group is named for leads ("Zac Brown" of Zac Brown Band, Selena Gomez of The Scene).
