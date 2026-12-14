@@ -1,15 +1,16 @@
 // What the curated packs are about, derived from data instead of typed lists:
 //   artists  every act with RULES.minHits Billboard Year-End Hot 100 hits since SINCE and RULES.minFans
-//            Deezer fans, as lead or featured artist
+//            Deezer fans, as lead or featured artist, plus album acts the radio missed: a Billboard 200
+//            number-one album and RULES.albumActFans fans
 //   packs    from the genre Deezer files most of an act's releases under
-//   albums   the biggest acts of each pack (deezer.mts keeps those with five studio albums)
+//   albums   the biggest acts of each pack, number-one albums counted (deezer.mts keeps those with five studio albums)
 //   words    the words most year-end hit titles share, each given to the pack whose hits use it most
 //   members  groups among the acts, with members from Wikidata (matched by Deezer id), best known first
 //            by how many Wikipedias write about them
 // Only the rules below are hand-set. Rerunning picks up next year's charts on its own.
 
 import type { TierId } from "../../../src/lib/tiers.ts";
-import { artistById, artistGenre, chartHits, cleanTitle, exactArtist, OFFENSIVE, parallel } from "./catalog.mts";
+import { artistById, artistGenre, chartHits, cleanTitle, exactArtist, numberOneHits, OFFENSIVE, parallel } from "./catalog.mts";
 import { sparql } from "./http.mts";
 import type { Pack } from "./types.mts";
 import { normalize } from "./wiki.mts";
@@ -20,6 +21,10 @@ export const RULES = {
   /** Year-End Hot 100 entries (lead or featured) that make an act mainstream. */
   minHits: 2,
   minFans: 250_000,
+  /** An act with a number-one album and no chart run needs this many fans: past the Christmas records and cast albums. */
+  albumActFans: 1_000_000,
+  /** A number-one album counts as this many hits when ranking acts. */
+  numberOneWeight: 2,
   /** Song prompts per pack, biggest acts first. */
   songs: { general: 60, hiphop: 70, pop: 70 } as Record<Pack, number>,
   /** General is the whole shop: it also takes this many of the biggest Hip-Hop and Pop acts. */
@@ -50,7 +55,7 @@ const STOPWORDS = new Set(
     .split(" "),
 );
 
-export type Act = { id: number; name: string; fans: number; hits: number; pack: Pack };
+export type Act = { id: number; name: string; fans: number; hits: number; ones: number; pack: Pack };
 export type Member = [name: string, tier: TierId, aliases?: string[]];
 export type Group = { act: Act; members: Member[] };
 export type Selection = { songs: Record<Pack, Act[]>; albums: Record<Pack, Act[]>; words: Record<Pack, string[]>; groups: Record<Pack, Group[]>; years: number[] };
@@ -97,7 +102,7 @@ async function resolveCredits(credits: string[], log: (m: string) => void): Prom
       // "Macklemore & Ryan Lewis" and "Florence + the Machine" are names; "Eve and Q-Tip" is a list.
       const one = await look(whole[i]);
       const found = one ? [one] : (await Promise.all(parts[i].length > 1 ? parts[i].map(look) : [])).filter((a) => a !== null);
-      for (const a of found) acts.push({ id: a.id, name: a.name, fans: a.nb_fan ?? 0, hits: 0, pack: "general" });
+      for (const a of found) acts.push({ id: a.id, name: a.name, fans: a.nb_fan ?? 0, hits: 0, ones: 0, pack: "general" });
     }
     out.set(credit, acts);
   });
@@ -118,7 +123,7 @@ async function members(acts: Act[]): Promise<Group[]> {
       OPTIONAL { ?member wdt:P2722 ?memberDeezer }
       OPTIONAL { ?member wikibase:sitelinks ?links }
       OPTIONAL { ?member skos:altLabel ?alt FILTER(lang(?alt) = "en") }
-      SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
     } GROUP BY ?deezer ?member ?memberLabel ?memberDeezer ?links`).catch(() => []);
     for (const act of batch) {
       const mine = rows.filter((r) => r.deezer === String(act.id) && r.memberLabel && !/^Q\d+$/.test(r.memberLabel));
@@ -158,25 +163,38 @@ async function members(acts: Act[]): Promise<Group[]> {
   return groups;
 }
 
-/** The whole selection, from the year-end charts, Deezer and Wikidata. Cached through their clients. */
+/** Album credits that name no act: soundtracks, cast recordings, compilations. */
+const NO_ACT = /soundtrack|various artists|original (broadway )?cast|\bcast\b|now that's what/i;
+
+/** The whole selection, from the year-end charts, the number-one albums, Deezer and Wikidata. Cached through their clients. */
 export async function select(log: (m: string) => void = () => {}): Promise<Selection> {
   const lastYear = new Date().getUTCFullYear() - 1;
   const hits = await chartHits();
   const years = [...new Set(hits.map((h) => h.year))].filter((y) => y >= SINCE && y <= lastYear).sort();
   log(`Billboard year-end: ${hits.length} hits, ${years.length} years`);
 
-  const credited = await resolveCredits([...new Set(hits.map((h) => h.artists))], log);
+  const ones = (await numberOneHits()).filter((o) => o.year >= SINCE && o.year <= lastYear && !NO_ACT.test(o.artists));
+  log(`Billboard 200: ${ones.length} number-one albums`);
+
+  const credited = await resolveCredits([...new Set([...hits, ...ones].map((h) => h.artists))], log);
   const acts = new Map<number, Act>();
-  for (const h of hits)
-    for (const a of new Map((credited.get(h.artists) ?? []).map((x) => [x.id, x])).values()) {
+  const credit = (artists: string, field: "hits" | "ones") => {
+    for (const a of new Map((credited.get(artists) ?? []).map((x) => [x.id, x])).values()) {
       const act = acts.get(a.id) ?? { ...a };
-      act.hits++;
+      act[field]++;
       acts.set(a.id, act);
     }
-  const big = [...acts.values()].filter((a) => a.hits >= RULES.minHits && a.fans >= RULES.minFans).sort((a, b) => b.hits - a.hits || b.fans - a.fans);
+  };
+  for (const h of hits) credit(h.artists, "hits");
+  for (const o of ones) credit(o.artists, "ones");
+  const score = (a: Act) => a.hits + a.ones * RULES.numberOneWeight;
+  const big = [...acts.values()]
+    .filter((a) => (a.hits >= RULES.minHits && a.fans >= RULES.minFans) || (a.ones > 0 && a.fans >= RULES.albumActFans))
+    .sort((a, b) => score(b) - score(a) || b.fans - a.fans);
   const genres = await parallel(big, (a) => artistGenre(a.id).catch(() => 0));
   big.forEach((a, i) => (a.pack = GENRE_PACK[genres[i]] ?? "general"));
-  log(`Acts: ${acts.size} credited, ${big.length} with ${RULES.minHits}+ hits and ${RULES.minFans.toLocaleString("en-US")}+ fans`);
+  const albumOnly = big.filter((a) => a.hits < RULES.minHits);
+  log(`Acts: ${acts.size} credited, ${big.length - albumOnly.length} from the Hot 100, ${albumOnly.length} from number-one albums alone`);
 
   const packs: Pack[] = ["general", "hiphop", "pop"];
   const native = Object.fromEntries(packs.map((p) => [p, big.filter((a) => a.pack === p)])) as Record<Pack, Act[]>;
