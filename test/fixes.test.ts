@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
-import { editionless, firstYear, parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
+import { cleanTitle, editionless, firstYear, parseNumberOnes } from "../scripts/generate/lib/catalog.mts";
 import { applyFixes, type Fix } from "../scripts/generate/lib/fixes.mts";
 import { creditChunks, smallListTiers, titleWords } from "../scripts/generate/lib/select.mts";
 import { problems } from "../scripts/generate/lib/validate.mts";
@@ -147,5 +147,20 @@ describe("album editions", () => {
     expect(editionless("DAMN. COLLECTORS EDITION.")).toBe("DAMN.");
     expect(editionless("1989 Deluxe")).toBe("1989");
     expect(editionless("Lemonade")).toBe("Lemonade");
+  });
+});
+
+describe("song titles", () => {
+  it("strips a dash-suffixed performance tag so the variant filter sees it", () => {
+    expect(cleanTitle("God Is Fair, Sexy Nasty (feat. Kendrick Lamar) - Live")).toBe("God Is Fair, Sexy Nasty");
+    expect(cleanTitle("Yellow - Live at Glastonbury")).toBe("Yellow");
+    expect(cleanTitle("Stay - Acoustic")).toBe("Stay");
+    expect(cleanTitle("Mr. Brightside - Demo")).toBe("Mr. Brightside");
+  });
+
+  it("leaves titles that only contain the words alone", () => {
+    expect(cleanTitle("Live While We're Young")).toBe("Live While We're Young");
+    expect(cleanTitle("Hold On, We're Going Home")).toBe("Hold On, We're Going Home");
+    expect(cleanTitle("Live Your Life")).toBe("Live Your Life");
   });
 });
