@@ -24,6 +24,8 @@ export type Check =
   | { kind: "artist-album"; artistId: number; artist: string }
   /** Any track released in this year. */
   | { kind: "year-track"; year: number }
+  /** Any track released from `since` on with `word` in its title, as a whole word. */
+  | { kind: "word-track"; word: string; since: number }
   /** No catalog fits (members of a group, artists from a city): ask a model. */
   | { kind: "open" };
 

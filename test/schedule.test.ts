@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { day, lockedIds, schedule, type Dealable } from "../scripts/generate/lib/schedule.mts";
+import { day, lockedIds, schedule, shortestGap, type Dealable } from "../scripts/generate/lib/schedule.mts";
 
 const base = new Date("2026-12-04T15:00:00Z");
 const prompts = (n: number, over: (i: number) => Partial<Dealable> = () => ({})): Dealable[] =>
@@ -59,5 +59,23 @@ describe("locks", () => {
       { pack: "general", date: day(2, base), prompt_ids: ["later"] },
     ];
     expect([...lockedIds(deals, base)]).toEqual(["tomorrow"]);
+  });
+});
+
+describe("shortestGap", () => {
+  const deal = (date: string, ids: string[], pack = "pop") => ({ pack, date, prompt_ids: ids });
+
+  it("finds the closest repeat of any prompt", () => {
+    expect(shortestGap([deal("2026-12-01", ["a", "b"]), deal("2026-12-04", ["b"]), deal("2026-12-20", ["a"])], "pop")).toBe(3);
+  });
+
+  it("is null when nothing repeats, and keeps packs apart", () => {
+    expect(shortestGap([deal("2026-12-01", ["a"]), deal("2026-12-02", ["a"], "general")], "pop")).toBeNull();
+  });
+
+  it("spreads a big pool: 100 prompts come back no sooner than every 14 days", () => {
+    const pool: Dealable[] = Array.from({ length: 100 }, (_, i) => ({ id: `p${i}`, pack: "pop" }));
+    const made = schedule({ deals: [], pool, packs: ["pop"], days: 60, base: new Date("2026-12-08T12:00:00Z") });
+    expect(shortestGap(made, "pop")).toBeGreaterThanOrEqual(14);
   });
 });

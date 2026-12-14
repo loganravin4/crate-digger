@@ -4,7 +4,7 @@ import type { Prompt } from "../../../src/data/types.ts";
 import { normalize } from "../../../src/lib/match.ts";
 import { isTier } from "../../../src/lib/tiers.ts";
 
-const CHECKS = ["artist-track", "artist-album", "year-track", "open"];
+const CHECKS = ["artist-track", "artist-album", "year-track", "word-track", "open"];
 
 /** Every reason a prompt can't ship. Empty means it can. */
 export function problems(p: Prompt): string[] {

@@ -152,6 +152,25 @@ describe("judge: year", () => {
   });
 });
 
+describe("judge: word in the title", () => {
+  const word = (w: string, since: number) =>
+    PROMPTS.push({ id: `word-${w}-${since}`, text: `Name a song with "${w}" in the title`, check: { kind: "word-track", word: w, since }, answers: [{ name: "Placeholder", tier: "radio-edit" }] } as never);
+  word("ya", 2000);
+  word("ya", 2005);
+
+  it("turns down a title without the word as a whole word, without a lookup or a model", async () => {
+    expect(await judge("word-ya-2000", "Yasss Queen")).toEqual({ verdict: "wrong", reason: "That title doesn’t have “ya” in it." });
+    expect(deezer.deezer).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real title from the era, and turns down one from before it", async () => {
+    expect(await judge("word-ya-2000", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("word-ya-2005", "Hey Ya!")).toEqual({ verdict: "wrong", reason: "That one’s from 2003; this crate starts in 2005." });
+    expect(model).not.toHaveBeenCalled();
+  });
+});
+
 describe("judge: prompts without a check", () => {
   it("works out a Deezer check from the prompt's text, so the catalog settles it", async () => {
     deezer.findArtist.mockResolvedValue({ id: PHARRELL, name: "Pharrell Williams" });

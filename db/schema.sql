@@ -87,3 +87,17 @@ create index if not exists verdicts_correct_idx on verdicts (prompt_id) where ve
 -- A curated prompt's long tail: correct answers past its list, all White Label. Served by /api/tail
 -- when a round starts, so the page doesn't carry them.
 alter table prompts add column if not exists tail jsonb;
+
+-- Hand fixes for where the data misleads, applied by scripts/generate/deezer.mts on every rebuild:
+-- a tier, aliases players type, an answer the sources miss, or one they wrongly include. A fix for
+-- prompt '*' adds its aliases wherever that answer appears. Add them with scripts/generate/fix.mts.
+create table if not exists answer_fixes (
+  prompt_id text not null default '*',
+  answer text not null,
+  tier text check (tier in ('radio-edit', 'staff-pick', 'album-track', 'b-side', 'white-label', 'holy-grail')),
+  aliases text[] not null default '{}',
+  remove boolean not null default false,
+  note text,
+  created_at timestamptz not null default now(),
+  primary key (prompt_id, answer)
+);

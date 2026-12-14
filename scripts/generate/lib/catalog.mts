@@ -62,19 +62,15 @@ async function parallel<T, R>(items: T[], fn: (item: T) => Promise<R>, width = 6
 async function all<T>(p: string, params: Record<string, string | number> = {}, max = 2000): Promise<T[]> {
   const out: T[] = [];
   for (let index = 0; out.length < max; index += 100) {
-    const page = await get<Page<T>>(p, { ...params, limit: 100, index });
+    // Error 800 is Deezer's "no data": a release with no tracks left, say. That's an empty page, not a failure.
+    const page = await get<Page<T>>(p, { ...params, limit: 100, index }).catch((e: Error) => {
+      if (/Deezer error 800\b/.test(e.message)) return {} as Page<T>;
+      throw e;
+    });
     out.push(...(page.data ?? []));
     if (!page.next || !page.data?.length) break;
   }
   return out.slice(0, max);
-}
-
-/** The artist with this exact name (by the game's normalize) and the most fans; falls back to Deezer's first hit. */
-export async function resolveArtist(name: string): Promise<DeezerArtist | null> {
-  const page = await get<Page<DeezerArtist>>("/search/artist", { q: name, limit: 10 });
-  const hits = page.data ?? [];
-  const exact = hits.filter((a) => normalize(a.name) === normalize(name)).sort((a, b) => (b.nb_fan ?? 0) - (a.nb_fan ?? 0));
-  return exact[0] ?? hits[0] ?? null;
 }
 
 // A version of a song that isn't the song: never an answer, and its plays don't count.
@@ -187,22 +183,6 @@ export async function artistSongs(artist: DeezerArtist): Promise<Song[]> {
   return [...songs.values()].sort((a, b) => score(b) - score(a));
 }
 
-/** Songs by anyone with a word in the title, best ranked first. One entry per title. */
-export async function searchSongs(word: string): Promise<Song[]> {
-  const whole = new RegExp(`\\b${word}\\b`, "i");
-  const songs = new Map<string, Song>();
-  for (const t of await all<DeezerTrack>("/search", { q: `track:"${word}"` }, 1000)) {
-    const short = t.title_short || t.title;
-    const name = cleanTitle(short);
-    const tags = `${short.slice(name.length)} ${t.title_version ?? ""} ${t.title.slice(short.length)}`;
-    const key = normalize(name);
-    if (!key || !whole.test(name) || VARIANT.test(tags) || NOT_SONG.test(name) || OFFENSIVE.test(name)) continue;
-    const prev = songs.get(key);
-    if (!prev || (t.rank ?? 0) > prev.rank) songs.set(key, { name: prev?.name ?? name, rank: t.rank ?? 0, deep: true });
-  }
-  return [...songs.values()].sort((a, b) => b.rank - a.rank);
-}
-
 export type Release = {
   name: string;
   fans: number;
@@ -306,13 +286,14 @@ export async function yearEndHits(year: number): Promise<{ name: string; positio
   return out.length >= 90 && out[out.length - 1].position >= 95 ? out : [];
 }
 
-let charts: Promise<{ name: string; artists: string }[]> | undefined;
+type ChartHit = { name: string; artists: string; position: number; year: number };
+let charts: Promise<ChartHit[]> | undefined;
 
 /** Every Year-End Hot 100 entry since 2000: what counts as a hit everybody knows. */
-export function chartHits(): Promise<{ name: string; artists: string }[]> {
+export function chartHits(): Promise<ChartHit[]> {
   charts ??= (async () => {
-    const out: { name: string; artists: string }[] = [];
-    for (let y = 2000; y < new Date().getFullYear(); y++) out.push(...(await yearEndHits(y)));
+    const out: ChartHit[] = [];
+    for (let y = 2000; y < new Date().getFullYear(); y++) out.push(...(await yearEndHits(y)).map((h) => ({ ...h, year: y })));
     return out;
   })();
   return charts;
@@ -341,3 +322,49 @@ export function autoAliases(name: string): string[] {
   const own = normalize(name);
   return [...out].filter((a) => normalize(a) && normalize(a) !== own);
 }
+
+/**
+ * Songs released from `since` on with a word in the title, best ranked first. Deezer search has no
+ * date filter, so the best-ranked `dated` titles are dated by their album; the rest are dropped.
+ */
+/** The same whole-word rule as the judge (src/lib/judge/catalog.ts hasWord): "Heartless" doesn't have "heart". */
+export const hasWord = (title: string, word: string) =>
+  new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(title.normalize("NFKC"));
+
+export async function wordSongs(word: string, since: number, dated = 250): Promise<Song[]> {
+  const whole = { test: (t: string) => hasWord(t, word) };
+  const best = new Map<string, { name: string; rank: number; album?: number }>();
+  for (const t of await all<DeezerTrack>("/search", { q: `track:"${word}"` }, 1000)) {
+    const short = t.title_short || t.title;
+    const name = cleanTitle(short);
+    const tags = `${short.slice(name.length)} ${t.title_version ?? ""} ${t.title.slice(short.length)}`;
+    const key = normalize(name);
+    if (!key || !whole.test(name) || VARIANT.test(tags) || NOT_SONG.test(name) || OFFENSIVE.test(name) || KARAOKE.test(`${t.title} ${t.artist?.name ?? ""}`)) continue;
+    const prev = best.get(key);
+    if (!prev || (t.rank ?? 0) > prev.rank) best.set(key, { name: prev?.name ?? name, rank: t.rank ?? 0, album: t.album?.id });
+  }
+  const top = [...best.values()].sort((a, b) => b.rank - a.rank).slice(0, dated);
+  const albums = await parallel(top, (s) => (s.album ? get<DeezerAlbum>(`/album/${s.album}`).catch(() => null) : Promise.resolve(null)));
+  return top.filter((_, i) => Number(albums[i]?.release_date?.slice(0, 4) ?? 0) >= since).map((s) => ({ name: s.name, rank: s.rank, deep: true }));
+}
+
+const KARAOKE = /karaoke|backing track|jam track|music track|\d+\s?bpm|in the style of|originally performed|made famous|tribute/i;
+
+/** The genre most of an artist's releases are filed under on Deezer (its genre_id), or 0 if none. */
+export async function artistGenre(artistId: number): Promise<number> {
+  const albums = await all<DeezerAlbum & { genre_id?: number }>(`/artist/${artistId}/albums`, {}, 400);
+  const count = new Map<number, number>();
+  for (const a of albums) if (a.genre_id && a.genre_id > 0) count.set(a.genre_id, (count.get(a.genre_id) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+}
+
+/** An artist by Deezer id, with its fan count. */
+export const artistById = (id: number | string) => get<DeezerArtist>(`/artist/${id}`).catch(() => null);
+
+/** The artist whose name is exactly this one (by normalize), most fans first. Null rather than a near miss. */
+export async function exactArtist(name: string): Promise<DeezerArtist | null> {
+  const page = await get<Page<DeezerArtist>>("/search/artist", { q: name, limit: 10 });
+  return (page.data ?? []).filter((a) => normalize(a.name) === normalize(name)).sort((a, b) => (b.nb_fan ?? 0) - (a.nb_fan ?? 0))[0] ?? null;
+}
+
+export { parallel };

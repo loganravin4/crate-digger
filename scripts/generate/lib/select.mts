@@ -1,0 +1,225 @@
+// What the curated packs are about, derived from data instead of typed lists:
+//   artists  every act with RULES.minHits Billboard Year-End Hot 100 hits since SINCE and RULES.minFans
+//            Deezer fans, as lead or featured artist
+//   packs    from the genre Deezer files most of an act's releases under
+//   albums   the biggest acts of each pack (deezer.mts keeps those with five studio albums)
+//   words    the words most year-end hit titles share, each given to the pack whose hits use it most
+//   members  groups among the acts, with members from Wikidata (matched by Deezer id), best known first
+//            by how many Wikipedias write about them
+// Only the rules below are hand-set. Rerunning picks up next year's charts on its own.
+
+import type { TierId } from "../../../src/lib/tiers.ts";
+import { artistById, artistGenre, chartHits, cleanTitle, exactArtist, OFFENSIVE, parallel } from "./catalog.mts";
+import { sparql } from "./http.mts";
+import type { Pack } from "./types.mts";
+import { normalize } from "./wiki.mts";
+
+export const SINCE = 2000;
+
+export const RULES = {
+  /** Year-End Hot 100 entries (lead or featured) that make an act mainstream. */
+  minHits: 2,
+  minFans: 250_000,
+  /** Song prompts per pack, biggest acts first. */
+  songs: { general: 60, hiphop: 70, pop: 70 } as Record<Pack, number>,
+  /** General is the whole shop: it also takes this many of the biggest Hip-Hop and Pop acts. */
+  generalStars: 15,
+  /** Album prompts tried per pack, biggest acts first; acts with fewer than five studio albums drop out. */
+  albums: 25,
+  /** A word needs this many year-end hits with it in the title; in more than `wordMax` it's filler. */
+  wordMin: 8,
+  wordMax: 120,
+  words: 12,
+  /** Members a group needs for a members prompt; past `groupMax` it's a rotating lineup, not a band people can name. */
+  groupMin: 3,
+  groupMax: 10,
+};
+
+/** Deezer genre ids to packs; everything else is General. */
+const GENRE_PACK: Record<number, Pack> = { 116: "hiphop", 165: "hiphop", 132: "pop", 16: "pop" };
+
+/** Words in titles that say nothing on their own. */
+const STOPWORDS = new Set(
+  ("a an the and or but if of in on at to for from by with without into onto over under up down out off about as is are was were be been am " +
+    "i me my mine you your yours u ur he him his she her hers it its we us our they them their this that these those what who how when where why " +
+    "im youre dont cant wont aint ive ill id its thats lets gonna wanna gotta not no yes oh ooh yeah hey la na da so too just all some " +
+    "do does did got get gets go goes going make made can could would should will shall one two like feat remix version edit part " +
+    // Common verbs and adverbs: a crate of every title with "know" in it is no crate at all.
+    "know back let take away need way now more again right look want say never better come still really ever only feel think tell give " +
+    "keep see put call stay leave thing things every everything nothing something someone somebody nobody another song around last gone wait talk")
+    .split(" "),
+);
+
+export type Act = { id: number; name: string; fans: number; hits: number; pack: Pack };
+export type Member = [name: string, tier: TierId, aliases?: string[]];
+export type Group = { act: Act; members: Member[] };
+export type Selection = { songs: Record<Pack, Act[]>; albums: Record<Pack, Act[]>; words: Record<Pack, string[]>; groups: Record<Pack, Group[]>; years: number[] };
+
+/** "Missy Elliott featuring Nas, Eve and Q-Tip" to its credited names: the featured split is certain, the list split only if the whole doesn't resolve. */
+export function creditChunks(credit: string): { whole: string[]; parts: string[][] } {
+  const chunks = credit.split(/\s+(?:featuring|feat\.?|ft\.?|with|x|vs\.?)\s+/i).map((c) => c.trim()).filter(Boolean);
+  return { whole: chunks, parts: chunks.map((c) => c.split(/\s*,\s*|\s+and\s+|\s+&\s+/i).map((p) => p.trim()).filter(Boolean)) };
+}
+
+/** Distinct title words that carry meaning: "Shake It Off" -> ["shake"]. */
+export function titleWords(title: string): string[] {
+  const words = cleanTitle(title)
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !STOPWORDS.has(w) && !/^\d+$/.test(w) && !OFFENSIVE.test(w));
+  return [...new Set(words)];
+}
+
+/** Tiers for a handful of names, best known first: the top third Radio Edit, the last one the Holy Grail. */
+export function smallListTiers(n: number): TierId[] {
+  const radio = Math.max(1, Math.round(n / 3));
+  return Array.from({ length: n }, (_, i): TierId => {
+    if (i === n - 1) return "holy-grail";
+    if (i < radio) return "radio-edit";
+    if (i < radio + Math.ceil((n - radio) / 3)) return "staff-pick";
+    return i < n - 2 ? "album-track" : "b-side";
+  });
+}
+
+async function resolveCredits(credits: string[], log: (m: string) => void): Promise<Map<string, Act[]>> {
+  const seen = new Map<string, Promise<Awaited<ReturnType<typeof exactArtist>>>>();
+  const look = (name: string) => {
+    const key = normalize(name);
+    if (!seen.has(key)) seen.set(key, exactArtist(name).catch(() => null));
+    return seen.get(key)!;
+  };
+  const out = new Map<string, Act[]>();
+  await parallel(credits, async (credit) => {
+    const { whole, parts } = creditChunks(credit);
+    const acts: Act[] = [];
+    for (let i = 0; i < whole.length; i++) {
+      // "Macklemore & Ryan Lewis" and "Florence + the Machine" are names; "Eve and Q-Tip" is a list.
+      const one = await look(whole[i]);
+      const found = one ? [one] : (await Promise.all(parts[i].length > 1 ? parts[i].map(look) : [])).filter((a) => a !== null);
+      for (const a of found) acts.push({ id: a.id, name: a.name, fans: a.nb_fan ?? 0, hits: 0, pack: "general" });
+    }
+    out.set(credit, acts);
+  });
+  log(`  resolved ${seen.size} names in ${credits.length} credits`);
+  return out;
+}
+
+async function members(acts: Act[]): Promise<Group[]> {
+  const groups: Group[] = [];
+  // Small batches: the public Wikidata endpoint times out on big ones.
+  for (let i = 0; i < acts.length; i += 40) {
+    const batch = acts.slice(i, i + 40);
+    const rows = await sparql(`SELECT ?deezer ?member ?memberLabel ?memberDeezer ?links (GROUP_CONCAT(DISTINCT ?alt; separator="|") AS ?alts) WHERE {
+      VALUES ?deezer { ${batch.map((a) => `"${a.id}"`).join(" ")} }
+      ?group wdt:P2722 ?deezer .
+      { ?member wdt:P463 ?group } UNION { ?group wdt:P527 ?member }
+      ?member wdt:P31 wd:Q5 .
+      OPTIONAL { ?member wdt:P2722 ?memberDeezer }
+      OPTIONAL { ?member wikibase:sitelinks ?links }
+      OPTIONAL { ?member skos:altLabel ?alt FILTER(lang(?alt) = "en") }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+    } GROUP BY ?deezer ?member ?memberLabel ?memberDeezer ?links`).catch(() => []);
+    for (const act of batch) {
+      const mine = rows.filter((r) => r.deezer === String(act.id) && r.memberLabel && !/^Q\d+$/.test(r.memberLabel));
+      const byName = new Map<string, { name: string; deezer?: string; links: number; alts: string[] }>();
+      for (const r of mine) {
+        const k = normalize(r.memberLabel);
+        const prev = byName.get(k);
+        if (!prev) byName.set(k, { name: r.memberLabel, deezer: r.memberDeezer, links: Number(r.links ?? 0), alts: (r.alts ?? "").split("|").filter(Boolean) });
+        else prev.deezer ??= r.memberDeezer;
+      }
+      const list = [...byName.values()];
+      if (list.length < RULES.groupMin || list.length > RULES.groupMax) continue;
+      // Best known first: Wikipedias that write about a member, then the fans of their own solo career.
+      const fans = await parallel(list, async (m) => (m.deezer ? ((await artistById(m.deezer))?.nb_fan ?? 0) : 0));
+      // The member the group is named for leads ("Zac Brown" of Zac Brown Band, Selena Gomez of The Scene).
+      const named = (m: { name: string }) => (normalize(act.name).includes(normalize(m.name)) ? 1 : 0);
+      const order = list
+        .map((m, i) => ({ m, f: fans[i] }))
+        .sort((a, b) => named(b.m) - named(a.m) || b.m.links - a.m.links || b.f - a.f || a.m.name.localeCompare(b.m.name));
+      const tiers = smallListTiers(order.length);
+      const used = new Set(order.map(({ m }) => normalize(m.name)));
+      groups.push({
+        act,
+        members: order.map(({ m }, i): Member => {
+          // Wikidata's English aliases: stage names, birth names. Short or shared ones would match too much.
+          const aliases = m.alts.filter((a) => {
+            const k = normalize(a);
+            if (k.length < 3 || used.has(k)) return false;
+            used.add(k);
+            return true;
+          });
+          return aliases.length ? [m.name, tiers[i], aliases.slice(0, 4)] : [m.name, tiers[i]];
+        }),
+      });
+    }
+  }
+  return groups;
+}
+
+/** The whole selection, from the year-end charts, Deezer and Wikidata. Cached through their clients. */
+export async function select(log: (m: string) => void = () => {}): Promise<Selection> {
+  const lastYear = new Date().getUTCFullYear() - 1;
+  const hits = await chartHits();
+  const years = [...new Set(hits.map((h) => h.year))].filter((y) => y >= SINCE && y <= lastYear).sort();
+  log(`Billboard year-end: ${hits.length} hits, ${years.length} years`);
+
+  const credited = await resolveCredits([...new Set(hits.map((h) => h.artists))], log);
+  const acts = new Map<number, Act>();
+  for (const h of hits)
+    for (const a of new Map((credited.get(h.artists) ?? []).map((x) => [x.id, x])).values()) {
+      const act = acts.get(a.id) ?? { ...a };
+      act.hits++;
+      acts.set(a.id, act);
+    }
+  const big = [...acts.values()].filter((a) => a.hits >= RULES.minHits && a.fans >= RULES.minFans).sort((a, b) => b.hits - a.hits || b.fans - a.fans);
+  const genres = await parallel(big, (a) => artistGenre(a.id).catch(() => 0));
+  big.forEach((a, i) => (a.pack = GENRE_PACK[genres[i]] ?? "general"));
+  log(`Acts: ${acts.size} credited, ${big.length} with ${RULES.minHits}+ hits and ${RULES.minFans.toLocaleString("en-US")}+ fans`);
+
+  const packs: Pack[] = ["general", "hiphop", "pop"];
+  const native = Object.fromEntries(packs.map((p) => [p, big.filter((a) => a.pack === p)])) as Record<Pack, Act[]>;
+  const songs = Object.fromEntries(packs.map((p) => [p, native[p].slice(0, RULES.songs[p])])) as Record<Pack, Act[]>;
+  const stars = big.filter((a) => a.pack !== "general").slice(0, RULES.generalStars);
+  songs.general = [...stars, ...songs.general];
+  // Albums stay with an act's own pack, so General's album prompts are its own and not the stars' again.
+  const albums = Object.fromEntries(packs.map((p) => [p, native[p].slice(0, RULES.albums)])) as Record<Pack, Act[]>;
+
+  // Words: count each title word once per hit, by the pack of the hit's lead act.
+  const count = new Map<string, Record<Pack, number>>();
+  const packHits: Record<Pack, number> = { general: 0, hiphop: 0, pop: 0 };
+  for (const h of hits) {
+    const lead = credited.get(h.artists)?.[0];
+    const pack = (lead && big.find((a) => a.id === lead.id)?.pack) || "general";
+    packHits[pack]++;
+    for (const w of titleWords(h.name)) {
+      const c = count.get(w) ?? { general: 0, hiphop: 0, pop: 0 };
+      c[pack]++;
+      count.set(w, c);
+    }
+  }
+  const words: Record<Pack, string[]> = { general: [], hiphop: [], pop: [] };
+  const ranked = [...count]
+    .map(([w, c]) => ({ w, c, total: c.general + c.hiphop + c.pop }))
+    .filter((x) => x.total >= RULES.wordMin && x.total <= RULES.wordMax)
+    .sort((a, b) => b.total - a.total);
+  const chosen = new Set<string>();
+  for (const { w, c } of ranked) {
+    // "girls" is the same crate as "girl": the more common form keeps it.
+    if (chosen.has(w.replace(/s$/, "")) || chosen.has(`${w}s`)) continue;
+    // The pack whose hits use the word most, for the size of the pack.
+    const home = [...packs].sort((a, b) => c[b] / Math.max(1, packHits[b]) - c[a] / Math.max(1, packHits[a]))[0];
+    if (words[home].length < RULES.words) {
+      words[home].push(w);
+      chosen.add(w);
+    }
+  }
+  log(`Words: ${packs.map((p) => `${p} ${words[p].join(", ")}`).join(" · ")}`);
+
+  const groups = await members(big);
+  const byPack = Object.fromEntries(packs.map((p) => [p, groups.filter((g) => g.act.pack === p)])) as Record<Pack, Group[]>;
+  log(`Groups: ${groups.map((g) => `${g.act.name} (${g.members.length})`).join(", ")}`);
+
+  return { songs, albums, words, groups: byPack, years };
+}

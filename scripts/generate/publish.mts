@@ -1,27 +1,27 @@
 #!/usr/bin/env node
-// Phase 3 publisher: uploads generated prompts to Neon and keeps 30 days of deals queued per pack.
+// Keeps 30 days of deals queued per pack, from the prompts deezer.mts writes to Neon.
 //
 //   node --env-file=.env.local scripts/generate/publish.mts            publish and schedule
 //   node --env-file=.env.local scripts/generate/publish.mts --dry-run  print the plan, write nothing
+//   node --env-file=.env.local scripts/generate/publish.mts --reschedule  redo every deal after tomorrow
+//     (after the pool grows, so upcoming days spread over it instead of repeating the old few)
 //
 // Needs DATABASE_URL (Neon's connection string). Without it, --dry-run plans against an empty
 // database. Every run applies db/schema.sql first; its statements are safe to repeat.
 //
-// Prompts: every generated prompt that passed its gates (the polished version when the language
-// pass has run). Curated prompts are already in the database: scripts/generate/deezer.mts writes
-// them. Days up to tomorrow (UTC) are locked: their deals are never written, and prompts in them are
-// never updated, so everyone plays the same set. Until the first scheduled day arrives, the game
+// Days up to tomorrow (UTC) are locked: their deals are never written, and deezer.mts never updates
+// prompts in them, so everyone plays the same set. Until the first scheduled day arrives, the game
 // falls back to its built-in daily pick.
 
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { openDb } from "./lib/db.mts";
-import { day, lockedIds, lockedThrough, schedule, type Deal, type Dealable } from "./lib/schedule.mts";
-import { PACK_IDS, type GenAnswer, type GenPrompt, type Pack } from "./lib/types.mts";
+import { day, lockedThrough, schedule, shortestGap, type Deal, type Dealable } from "./lib/schedule.mts";
+import { PACK_IDS } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({
-  options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, "allow-unpolished": { type: "boolean" } },
+  options: { "dry-run": { type: "boolean" }, days: { type: "string", default: "30" }, reschedule: { type: "boolean" } },
 });
 const DRY = opt["dry-run"];
 const DAYS = Number(opt.days);
@@ -46,6 +46,10 @@ if (sql && !DRY) {
       and prompt_ids && array(select id from prompts where status = 'retired')
     returning pack, to_char(date, 'YYYY-MM-DD') as date`;
   if (pulled.length) console.error(`Pulled ${pulled.length} upcoming deals that held a retired prompt.`);
+  if (opt.reschedule) {
+    const redone = await sql`delete from deals where date > ${LOCKED_THROUGH}::date returning 1`;
+    console.error(`Rescheduling: cleared ${redone.length} deals after ${LOCKED_THROUGH}.`);
+  }
   // Retention, as stated on /privacy: player guesses and reports are deleted after 12 months.
   // A retired prompt stays retired after its reports go.
   const purged = await sql`
@@ -55,78 +59,12 @@ if (sql && !DRY) {
   if (purged[0].guesses || purged[0].reports) console.error(`Deleted ${purged[0].guesses} guesses and ${purged[0].reports} reports older than 12 months.`);
 }
 
-// The game's Answer shape only; review fields (views, misfit) stay local.
-type Answer = Pick<GenAnswer, "name" | "aliases" | "tier" | "quip" | "tail">;
-
-const clean = (a: Answer) => ({
-  name: a.name,
-  ...(a.aliases?.length ? { aliases: a.aliases } : {}),
-  tier: a.tier,
-  ...(a.quip ? { quip: a.quip } : {}),
-  ...(a.tail ? { tail: true } : {}),
-});
-const row = (p: GenPrompt, pack: Pack) => ({
-  id: p.id,
-  pack,
-  source: "generated" as const,
-  template: p.template ?? null,
-  subject: p.subject ?? null,
-  text: p.text,
-  rule: p.rule ?? null,
-  answers: p.answers.map(clean),
-  // How /api/judge checks a guess off the list; missing means "open".
-  check_spec: p.check ?? null,
-});
-
-const local: (ReturnType<typeof row> & { status?: string })[] = [];
-const rejected: { id: string; reason: string }[] = [];
-for (const pack of PACKS) {
-  // A prompt's polished version replaces its raw one, so a partial language pass still publishes everything.
-  const read = (f: string): GenPrompt[] => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []);
-  const generated = new Map(read(path.join(outDir, `${pack}.json`)).map((p) => [p.id, p]));
-  for (const p of read(path.join(outDir, `${pack}.polished.json`))) generated.set(p.id, p);
-  // Generated prompts publish only once the language pass has checked them; the rest wait for a later run.
-  local.push(...[...generated.values()].filter((p) => !p.fails?.length && (p.polished || opt["allow-unpolished"])).map((p) => row(p, pack)));
-  rejected.push(...[...generated.values()].filter((p) => p.fails?.length).map((p) => ({ id: p.id, reason: p.fails.join("; ") })));
-}
-
 const deals = (sql && !DRY ? await sql`select pack, to_char(date, 'YYYY-MM-DD') as date, prompt_ids from deals where date >= ${day(-365)}::date order by date` : []) as Deal[];
-const locked = lockedIds(deals);
-const upload = local.filter((p) => !locked.has(p.id));
 
-if (sql && !DRY) {
-  // One statement per batch: the rows go in as a JSON array and Postgres unpacks them.
-  for (let i = 0; i < upload.length; i += 100) {
-    await sql.query(
-      `insert into prompts (id, pack, source, template, subject, text, rule, answers, check_spec)
-       select id, pack, source, template, subject, text, rule, answers, check_spec
-       from jsonb_to_recordset($1::jsonb) as r(id text, pack text, source text, template text, subject text, text text, rule text, answers jsonb, check_spec jsonb)
-       on conflict (id) do update set pack = excluded.pack, source = excluded.source, template = excluded.template,
-         subject = excluded.subject, text = excluded.text, rule = excluded.rule, answers = excluded.answers, check_spec = excluded.check_spec
-       -- A generated id never replaces a curated prompt.
-       where prompts.source = 'generated'`,
-      [JSON.stringify(upload.slice(i, i + 100))],
-    );
-  }
-}
-if (sql && !DRY && rejected.length) {
-  // A prompt that passes later (say, after a fix to a template) can still publish: rejects only steer the generator.
-  await sql.query(
-    `insert into rejects (id, reason) select id, reason from jsonb_to_recordset($1::jsonb) as r(id text, reason text)
-     where not exists (select 1 from prompts p where p.id = r.id)
-     on conflict (id) do update set reason = excluded.reason`,
-    [JSON.stringify(rejected)],
-  );
-}
-console.error(`Prompts: ${local.length} local, ${upload.length} ${DRY ? "would be uploaded" : "uploaded"} (${local.length - upload.length} locked in live deals), ${rejected.length} rejected.`);
+// The queue to deal from: everything in the database that isn't retired.
+const pool = (sql && !DRY ? await sql`select id, pack, template, subject from prompts where status <> 'retired'` : []) as Dealable[];
 
-// The queue to deal from: everything in the database that isn't retired, plus this run's uploads.
-const remote = (sql && !DRY ? await sql`select id, pack, template, subject, status from prompts` : []) as (Dealable & { status: string })[];
-const pool = new Map<string, Dealable>();
-for (const p of [...remote, ...local]) if (p.status !== "retired" && !pool.has(p.id)) pool.set(p.id, p);
-for (const p of remote) if (p.status === "retired") pool.delete(p.id);
-
-const created = schedule({ deals, pool: [...pool.values()], packs: PACKS, days: DAYS, log: (m) => console.error(m) });
+const created = schedule({ deals, pool, packs: PACKS, days: DAYS, log: (m) => console.error(m) });
 
 if (DRY) {
   const plan = path.join(outDir, "publish-plan.json");
@@ -143,4 +81,9 @@ if (DRY) {
     );
   }
   console.error(`\nDone. ${created.length} deals scheduled after ${LOCKED_THROUGH}.`);
+}
+// How soon a prompt comes back: the pool size sets it (about pool / 7 days).
+for (const pack of PACKS) {
+  const gap = shortestGap([...deals, ...created].filter((d) => d.date >= TODAY), pack);
+  console.error(`  ${pack}: ${gap === null ? "no prompt repeats" : `shortest gap between repeats is ${gap} days`} in the scheduled deals`);
 }
