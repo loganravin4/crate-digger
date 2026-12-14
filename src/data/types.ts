@@ -26,6 +26,8 @@ export type Check =
   | { kind: "year-track"; year: number }
   /** Any track released from `since` on with `word` in its title, as a whole word. */
   | { kind: "word-track"; word: string; since: number }
+  /** Any track released from `since` on with one of `words` in its title ("#" is any number): "a color". */
+  | { kind: "theme-track"; theme: string; words: string[]; since: number }
   /** No catalog fits (members of a group, artists from a city): ask a model. */
   | { kind: "open" };
 

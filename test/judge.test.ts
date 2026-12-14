@@ -216,6 +216,33 @@ describe("judge: after the player turns down a suggestion", () => {
   });
 });
 
+describe("judge: a theme in the title", () => {
+  PROMPTS.push({
+    id: "theme-greeting",
+    text: "Name a song with a greeting in the title",
+    check: { kind: "theme-track", theme: "greeting", words: ["hey", "hello", "#"], since: 2000 },
+    answers: [{ name: "Placeholder", tier: "radio-edit" }],
+  } as never);
+  PROMPTS.push({
+    id: "theme-greeting-late",
+    text: "Name a song with a greeting in the title",
+    check: { kind: "theme-track", theme: "greeting", words: ["hey"], since: 2005 },
+    answers: [{ name: "Placeholder", tier: "radio-edit" }],
+  } as never);
+
+  it("turns down a title with none of the words, naming some, without a lookup or a model", async () => {
+    expect(await judge("theme-greeting", "Goodbye Song")).toEqual({ verdict: "wrong", reason: "That title has no greeting we count (hey, hello…)." });
+    expect(deezer.deezer).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real title with any of the words from the era, and turns down one from before it", async () => {
+    expect(await judge("theme-greeting", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("theme-greeting-late", "Hey Ya!")).toEqual({ verdict: "wrong", reason: "That one’s from 2003; this crate starts in 2005." });
+    expect(model).not.toHaveBeenCalled();
+  });
+});
+
 describe("judge: prompts without a check", () => {
   it("works out a Deezer check from the prompt's text, so the catalog settles it", async () => {
     deezer.findArtist.mockResolvedValue({ id: PHARRELL, name: "Pharrell Williams" });
