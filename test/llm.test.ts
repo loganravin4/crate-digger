@@ -121,15 +121,18 @@ describe("free-only mode (the default)", () => {
   it("sets a provider aside until UTC midnight once its daily free allowance is used up", async () => {
     process.env.LLM_PROVIDERS = "openrouter,workers-ai";
     reply = (url) => (url.includes("openrouter") ? json({ error: { message: "Rate limit exceeded: free-models-per-day" } }, 429) : chatOk({ ok: 7 }));
-    expect((await completeWith(req)).provider).toBe("workers-ai");
-    vi.useFakeTimers({ now: Date.now() + 2 * 3600_000, toFake: ["Date"] });
+    // A fixed clock, so the run's time of day can't put the second call past midnight.
+    vi.useFakeTimers({ now: new Date("2026-06-15T10:00:00Z"), toFake: ["Date"] });
     try {
+      expect((await completeWith(req)).provider).toBe("workers-ai");
+      vi.setSystemTime(new Date("2026-06-15T22:00:00Z"));
       calls = [];
       await completeWith(req);
-      const midnight = new Date();
-      midnight.setUTCHours(24, 0, 0, 0);
-      // Still skipped hours later, unless the day has already turned over.
-      if (Date.now() < midnight.getTime() - 3 * 3600_000) expect(calls.some((c) => c.url.includes("openrouter"))).toBe(false);
+      expect(calls.some((c) => c.url.includes("openrouter"))).toBe(false);
+      vi.setSystemTime(new Date("2026-06-16T00:01:00Z"));
+      calls = [];
+      await completeWith(req);
+      expect(calls.some((c) => c.url.includes("openrouter"))).toBe(true);
     } finally {
       vi.useRealTimers();
     }
