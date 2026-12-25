@@ -517,16 +517,14 @@ function Intro({ resume, round, practice, onStart, blurb }: { resume: boolean; r
       <p className="text-base leading-snug text-paper">{blurb}</p>
       <p className="mt-2 text-sm leading-snug text-paper-dim">
         {ROUNDS} prompts, {SECONDS} seconds each. Wrong guesses don&rsquo;t end the round, so keep digging. Rarer answers sink
-        deeper into the shop. {practice ? "Practice saves nothing." : "Same set for everyone today."}
+        deeper into the shop. {practice ? "Practice doesn’t count toward your stats." : "Same set for everyone today."}
       </p>
-      {!practice && (
-        <p className="smallprint mt-2 text-paper-mute">
-          Your guesses are sent, without your name, to improve the answer lists.{" "}
-          <Link href="/privacy" className="text-paper-dim underline underline-offset-4 hover:text-paper">
-            Privacy
-          </Link>
-        </p>
-      )}
+      <p className="smallprint mt-2 text-paper-mute">
+        {practice ? "Guesses off our list are sent, without your name, to be checked." : "Your guesses are sent, without your name, to improve the answer lists."}{" "}
+        <Link href="/privacy" className="text-paper-dim underline underline-offset-4 hover:text-paper">
+          Privacy
+        </Link>
+      </p>
       <button
         type="button"
         onClick={onStart}

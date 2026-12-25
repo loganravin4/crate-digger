@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // What players typed, from the guesses table, as out/guesses.md:
 //   node --env-file=.env.local scripts/generate/guesses.mts [--days 30] [--min 2]
+// .env.local is the dev database; real players' guesses are in production's (README).
 //
 // Per prompt: rounds played, how many passed or timed out, the answers found most, and the misses
 // typed by at least --min devices. A common miss is usually a correct answer the list lacks (or an

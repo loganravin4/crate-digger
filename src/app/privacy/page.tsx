@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Draft: have a lawyer review before launch. Confirm the provider list still matches LLM_PROVIDERS.
 export default function PrivacyPage() {
   return (
-    <NotesPage title="Privacy" updated="December 14, 2026">
+    <NotesPage title="Privacy" updated="December 25, 2026">
       <p>
         Crate Digger has no accounts, no ads, no third-party analytics, and no tracking across sites. We never ask for your
         name or email, and we don&rsquo;t sell or share personal information.
@@ -29,7 +29,12 @@ export default function PrivacyPage() {
         that weren&rsquo;t on the list, exactly as you typed them. They come with a random ID your browser makes up each
         day, so one device counts once per day; the ID changes the next day and isn&rsquo;t linked to you or to anything
         else. We use guesses to see which answers players find and which correct answers our lists are missing. Practice
-        rounds aren&rsquo;t sent. Please don&rsquo;t type personal information into the answer box.
+        rounds aren&rsquo;t logged this way.
+      </p>
+      <p>
+        In daily and practice rounds alike, a guess that isn&rsquo;t on our list is sent to our server to be checked. We
+        save what was typed with the result and how many times it was asked, but with no ID, so the next player who types
+        it gets an instant answer. Please don&rsquo;t type personal information into the answer box.
       </p>
       <h2>Reporting a prompt</h2>
       <p>
@@ -37,7 +42,11 @@ export default function PrivacyPage() {
         ID that stays the same on your device, so one device counts once. Nothing is sent unless you tap the button.
       </p>
       <h2>How long we keep it</h2>
-      <p>We keep guesses and reports for 12 months, then delete them. Counts that can&rsquo;t identify a device may be kept longer.</p>
+      <p>
+        We keep guesses, reports, and checked guesses that turned out wrong for 12 months, then delete them. Checked
+        guesses that turned out right become part of our answer lists and are kept. Counts that can&rsquo;t identify a
+        device may be kept longer.
+      </p>
       <h2>Sharing results</h2>
       <p>
         &ldquo;Share the tracklist&rdquo; copies a short text summary to your clipboard or opens your device&rsquo;s share
@@ -45,7 +54,7 @@ export default function PrivacyPage() {
       </p>
       <h2>Service providers</h2>
       <p>
-        The site is hosted by Vercel, and guesses and reports are stored with Neon. They process this data only to run
+        The site is hosted by Vercel, and guesses, checked answers, and reports are stored with Neon. They process this data only to run
         the site for us. Like any website, the host may keep standard request logs (such as IP address and browser type)
         for security and reliability.
       </p>
