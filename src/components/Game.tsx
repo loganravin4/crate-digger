@@ -8,7 +8,7 @@ import { dailyPrompts, issueNumber, localDateKey, practicePrompts } from "@/lib/
 import { fetchDeal } from "@/lib/deals";
 import { logRound } from "@/lib/guesses";
 import { judgeGuess } from "@/lib/judge-client";
-import { matchDetailed } from "@/lib/match";
+import { matchDetailed, matchExact, spells } from "@/lib/match";
 import { loadTail, withTail } from "@/lib/tails";
 import { pointsFor, ROUNDS, SECONDS, tierOf } from "@/lib/score";
 import { sound } from "@/lib/sound";
@@ -21,6 +21,8 @@ import { ArrowLeft, ArrowRight, SpeakerIcon } from "./icons";
 
 type Phase = "loading" | "intro" | "playing" | "dropping" | "landed" | "done";
 type Notice = { kind: "rejected" | "empty"; text: string } | null;
+/** An answer to confirm. `judged`: the server has already checked this guess, so a "no" is final. */
+type Suggestion = { answer: Answer; raw: string; judged: boolean };
 
 function seedFor(id: string) {
   let h = 0;
@@ -36,7 +38,9 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
   const [input, setInput] = useState("");
   const [tries, setTries] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
-  const [suggestion, setSuggestion] = useState<Answer | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const suggestion = suggestions[0] ?? null;
+  const asking = suggestion !== null;
   const [shakeKey, setShakeKey] = useState(0);
   const [relaxed, setRelaxed] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
@@ -45,9 +49,12 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
   const [stats, setStats] = useState<Stats | null>(null);
   const [arrived, setArrived] = useState(false);
   const [tails, setTails] = useState<Record<string, string[]>>({});
-  // A guess off the list is out with /api/judge; the clock holds until it answers.
-  const [checking, setChecking] = useState(false);
-  const checkingRef = useRef(false);
+  // Guesses off the list, out with /api/judge while the player keeps digging.
+  const [pending, setPending] = useState<string[]>([]);
+  // Changes when a round starts or lands, so a verdict for an earlier round is dropped.
+  const roundId = useRef(0);
+  // A verdict can land after later misses, when the tries its callback closed over are stale.
+  const triesRef = useRef<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const sceneRef = useRef<CrateHandle>(null);
@@ -126,13 +133,14 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
 
   const startRound = useCallback(() => {
     committing.current = false;
-    checkingRef.current = false;
-    setChecking(false);
+    roundId.current++;
+    triesRef.current = [];
+    setPending([]);
     lastTick.current = -1;
     setInput("");
     setTries([]);
     setNotice(null);
-    setSuggestion(null);
+    setSuggestions([]);
     setDeadline(Date.now() + SECONDS * 1000 + 500);
     setNow(Date.now());
     setPhase("playing");
@@ -144,6 +152,8 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     (answer: Answer | null, raw: string) => {
       if (committing.current || !current) return;
       committing.current = true;
+      roundId.current++;
+      setPending([]);
       sound.stopCrackle();
       const tier: TierId | null = answer ? tierOf(answer) : null;
       const pick: Pick = {
@@ -152,13 +162,13 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
         matched: answer?.name ?? null,
         points: pointsFor(tier),
         tier,
-        tries,
+        tries: triesRef.current,
       };
       const next = [...picks, pick];
       setPicks(next);
       persist(next, false);
       if (!practice) logRound(pick, dateKey);
-      setSuggestion(null);
+      setSuggestions([]);
       setNotice(null);
       setPhase("dropping");
       sceneRef.current?.dig(tier, answer?.name ?? (raw.trim() || "Passed"), {
@@ -168,41 +178,44 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
         },
       });
     },
-    [current, picks, persist, tries, practice, dateKey],
+    [current, picks, persist, practice, dateKey],
   );
 
+  // No shake or select here: a verdict can land while the player is typing the next guess.
   const reject = useCallback((raw: string, reason?: string) => {
     sound.scratch();
-    setTries((t) => (t.includes(raw) ? t : [...t, raw]));
+    if (!triesRef.current.includes(raw)) triesRef.current = [...triesRef.current, raw];
+    setTries(triesRef.current);
     setNotice({ kind: "rejected", text: reason ? `“${raw}”: ${reason}` : `“${raw}” isn’t in this crate. Keep digging.` });
-    setShakeKey((k) => k + 1);
-    window.setTimeout(() => inputRef.current?.select(), 0);
   }, []);
 
-  /** Not on the list: ask the server, which checks a music catalog and then a model. */
+  /** Not on the list: ask the server, which checks a music catalog and then a model. The round goes on meanwhile. */
   const check = useCallback(
     async (raw: string, exact = false) => {
-      if (!current || checkingRef.current) return;
-      checkingRef.current = true;
-      setChecking(true);
+      if (!current) return;
+      setInput("");
       setNotice(null);
-      const started = Date.now();
+      if (pending.includes(raw)) return;
+      setPending((p) => [...p, raw]);
+      const id = roundId.current;
       const result = await judgeGuess(current.id, raw, { exact });
-      if (!checkingRef.current) return; // the round moved on
-      checkingRef.current = false;
-      setChecking(false);
-      // Time spent in the back room doesn't count against the player.
-      setDeadline((d) => d + (Date.now() - started));
-      setNow(Date.now());
-      if (result.verdict === "correct") commit(result.answer, raw);
-      else reject(raw, result.verdict === "wrong" ? result.reason : undefined);
+      if (roundId.current !== id) return;
+      setPending((p) => p.filter((x) => x !== raw));
+      if (result.verdict !== "correct") return reject(raw, result.verdict === "wrong" ? result.reason : undefined);
+      // The server's list has no long tail, so an answer in it takes its tier from here.
+      const answer = matchExact(current, result.answer.name) ?? result.answer;
+      if (spells(raw, answer.name)) return commit(answer, raw);
+      sound.confirm();
+      setSuggestions((q) => [...q, { answer, raw, judged: true }]);
     },
-    [current, commit, reject],
+    [current, pending, commit, reject],
   );
+
+  const timeUp = phase === "playing" && !relaxed && now > 0 && now >= deadline;
 
   const submit = useCallback(
     (rawInput: string) => {
-      if (phase !== "playing" || !current) return;
+      if (phase !== "playing" || !current || timeUp) return;
       const raw = rawInput.trim();
       if (!raw) {
         setNotice({ kind: "empty", text: "Type an answer, or pass." });
@@ -214,12 +227,12 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       if (m.corrected) {
         sound.confirm();
         setNotice(null);
-        setSuggestion(m.answer);
+        setSuggestions((q) => [...q, { answer: m.answer, raw, judged: false }]);
         return;
       }
       commit(m.answer, raw);
     },
-    [phase, current, commit, check],
+    [phase, current, timeUp, commit, check],
   );
 
   const advance = useCallback(() => {
@@ -233,31 +246,43 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     }
   }, [picks, persist, startRound]);
 
-  // Clock.
+  // Clock. It holds while a "did you mean…?" is open.
   useEffect(() => {
-    if (phase !== "playing" || relaxed || checking) return;
+    if (phase !== "playing" || relaxed || asking) return;
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
-  }, [phase, relaxed, checking]);
+  }, [phase, relaxed, asking]);
 
   useEffect(() => {
-    if (phase !== "playing" || relaxed || now === 0 || checking) return;
+    if (phase !== "playing" || !asking) return;
+    const from = Date.now();
+    return () => {
+      setDeadline((d) => d + (Date.now() - from));
+      setNow(Date.now());
+    };
+  }, [phase, asking]);
+
+  useEffect(() => {
+    if (phase !== "playing" || relaxed || now === 0 || asking) return;
     if (remaining <= 5 && remaining > 0 && lastTick.current !== remaining) {
       lastTick.current = remaining;
       sound.tick(remaining <= 3);
     }
     if (now >= deadline) {
-      // Time's up: take a pending suggestion, or whatever matches what's typed.
-      const raw = inputRef.current?.value ?? input;
-      const m = suggestion ? { answer: suggestion } : raw.trim() && current ? matchDetailed(current, raw) : null;
+      // Time's up: take what's typed if it's on the list, asking first when it isn't spelled that way.
+      const raw = (inputRef.current?.value ?? input).trim();
+      const m = raw && current ? matchDetailed(current, raw) : null;
+      if (m?.corrected) return setSuggestions([{ answer: m.answer, raw, judged: false }]);
+      // A guess sent in time still counts, so wait for its verdict.
+      if (!m && pending.length) return;
       commit(m?.answer ?? null, raw);
     }
-  }, [now, deadline, phase, relaxed, remaining, suggestion, current, commit, input, checking]);
+  }, [now, deadline, phase, relaxed, remaining, asking, current, commit, input, pending]);
 
   useEffect(() => {
-    if (phase === "playing" && !suggestion) inputRef.current?.focus({ preventScroll: true });
+    if (phase === "playing" && !asking) inputRef.current?.focus({ preventScroll: true });
     if (phase === "landed") nextRef.current?.focus({ preventScroll: true });
-  }, [phase, suggestion]);
+  }, [phase, asking]);
 
   const toggleRelaxed = () => {
     const v = !relaxed;
@@ -315,7 +340,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       ro.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [phase, suggestion, notice, tries.length]);
+  }, [phase, asking, notice, tries.length, pending.length]);
 
   const label = practice ? "Practice" : `No. ${dateKey ? issueNumber(dateKey) : "···"}`;
 
@@ -428,17 +453,20 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
               }}
               inputRef={inputRef}
               onSubmit={() => submit(input)}
-              onPass={() => !checking && commit(null, "")}
-              checking={checking}
+              onPass={() => commit(null, "")}
+              pending={pending}
+              timeUp={timeUp}
               notice={notice}
               shakeKey={shakeKey}
               tries={tries}
               suggestion={suggestion}
-              onAccept={() => suggestion && commit(suggestion, input)}
+              onAccept={() => suggestion && commit(suggestion.answer, suggestion.raw)}
               onDecline={() => {
+                if (!suggestion) return;
+                setSuggestions((q) => q.slice(1));
+                if (suggestion.judged) reject(suggestion.raw);
                 // Not the list's closest answer: it may still be a real one, so the back room checks it.
-                setSuggestion(null);
-                void check(input.trim(), true);
+                else void check(suggestion.raw, true);
               }}
               remaining={remaining}
               relaxed={relaxed}
@@ -525,7 +553,8 @@ function AnswerBox({
   onDecline,
   remaining,
   relaxed,
-  checking,
+  pending,
+  timeUp,
 }: {
   input: string;
   setInput: (v: string) => void;
@@ -535,22 +564,27 @@ function AnswerBox({
   notice: Notice;
   shakeKey: number;
   tries: string[];
-  suggestion: Answer | null;
+  suggestion: Suggestion | null;
   onAccept: () => void;
   onDecline: () => void;
   remaining: number;
   relaxed: boolean;
-  checking: boolean;
+  pending: string[];
+  timeUp: boolean;
 }) {
   const yesRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (suggestion) yesRef.current?.focus({ preventScroll: true });
+    // A judged one can open mid-word: focus the box, so a stray space or Enter doesn't press "Yes".
+    if (suggestion) (suggestion.judged ? askRef : yesRef).current?.focus({ preventScroll: true });
   }, [suggestion]);
 
   if (suggestion) {
     return (
       <div
-        className="rise mt-4 bg-paper p-4 text-ink"
+        ref={askRef}
+        tabIndex={-1}
+        className="rise mt-4 bg-paper p-4 text-ink outline-none"
         role="alertdialog"
         aria-labelledby="dym"
         onKeyDown={(e) => {
@@ -558,8 +592,9 @@ function AnswerBox({
         }}
       >
         <p id="dym" className="text-base">
-          Did you mean <strong className="display-wide text-lg">{suggestion.name}</strong>?
+          Did you mean <strong className="display-wide text-lg">{suggestion.answer.name}</strong>?
         </p>
+        <p className="mt-1 text-sm text-[var(--back-mute)]">You typed “{suggestion.raw}”.</p>
         <div className="mt-3 flex gap-2">
           <button
             ref={yesRef}
@@ -586,7 +621,7 @@ function AnswerBox({
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!checking) onSubmit();
+        onSubmit();
       }}
     >
       <label htmlFor="answer" className="sr-only">
@@ -604,15 +639,14 @@ function AnswerBox({
           spellCheck={false}
           enterKeyHint="go"
           maxLength={80}
-          readOnly={checking}
-          aria-busy={checking}
+          readOnly={timeUp}
           aria-describedby="answer-notice"
           placeholder="Dig for something rare…"
           className="display-wide min-h-13 min-w-0 flex-1 bg-paper px-4 text-lg text-ink outline-none placeholder:font-sans placeholder:text-base placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--back-mute)] focus-visible:shadow-[inset_0_-4px_0_var(--field)]"
         />
         <button
           type="submit"
-          disabled={checking}
+          disabled={timeUp}
           className="display-wide inline-flex min-h-13 shrink-0 items-center bg-[var(--field)] px-5 text-base text-[var(--on)] transition-[background-color,color,transform] duration-150 hover:bg-paper hover:text-ink active:translate-y-px disabled:opacity-60"
         >
           Dig
@@ -620,11 +654,14 @@ function AnswerBox({
       </div>
       <div className="mt-2 flex min-h-11 items-start justify-between gap-3">
         <p id="answer-notice" aria-live="polite" className="pt-1 text-sm leading-snug text-paper-dim">
-          {checking ? (
-            <span className="text-paper">Checking the back room…</span>
-          ) : notice ? (
+          {pending.length > 0 && (
+            <span className="block text-paper">
+              {timeUp ? "Time. Still checking" : "Checking"} {pending.map((p) => `“${p}”`).join(", ")}… {!timeUp && "Keep digging."}
+            </span>
+          )}
+          {notice ? (
             <span className={notice.kind === "rejected" ? "text-[var(--alert)]" : ""}>{notice.text}</span>
-          ) : tries.length ? null : (
+          ) : tries.length || pending.length ? null : (
             <span>Any correct answer counts. Wrong guesses only cost time.</span>
           )}
           {tries.length > 0 && <span className="mt-1 block text-xs text-paper-mute">Tried: {tries.slice(-4).join(" · ")}</span>}
@@ -632,8 +669,7 @@ function AnswerBox({
         <button
           type="button"
           onClick={onPass}
-          disabled={checking}
-          className="smallprint inline-flex min-h-11 shrink-0 items-center px-2 text-paper-dim underline underline-offset-4 hover:text-paper disabled:opacity-60"
+          className="smallprint inline-flex min-h-11 shrink-0 items-center px-2 text-paper-dim underline underline-offset-4 hover:text-paper"
         >
           Pass
         </button>

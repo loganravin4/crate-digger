@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
 import { dailyPrompts } from "@/lib/daily";
-import { match, matchDetailed, normalize } from "@/lib/match";
+import { match, matchDetailed, normalize, spells } from "@/lib/match";
 import { bandFor, MAX_TOTAL, pointsFor, ROUNDS, tierOf } from "@/lib/score";
 import { packProblems, problems } from "../scripts/generate/lib/validate.mts";
 
@@ -56,6 +56,14 @@ describe("matchDetailed", () => {
     expect(matchDetailed(prompt, "Halo")).toBeNull();
     expect(matchDetailed(prompt, "   ")).toBeNull();
     expect(matchDetailed(prompt, "!!!")).toBeNull();
+  });
+});
+
+describe("spells", () => {
+  it("is the same name, case, punctuation and credits aside, and nothing looser", () => {
+    expect(spells("hey ya", "Hey Ya!")).toBe(true);
+    expect(spells("Umbrella ft. Jay-Z", "Umbrella")).toBe(true);
+    expect(spells("silly", "Billy")).toBe(false);
   });
 });
 
