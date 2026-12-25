@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Adds or changes a hand fix in the answer_fixes table; the next rebuild (deezer.mts) applies it.
+// .env.local is the dev database; a fix for the live game needs production's (README).
 //
 //   node --env-file=.env.local scripts/generate/fix.mts pop-c-albums-lady-gaga "Harlequin" --tier holy-grail --note "plays filed under the reissue"
 //   node --env-file=.env.local scripts/generate/fix.mts "*" "Mr. Brightside" --alias "Mister Brightside"
