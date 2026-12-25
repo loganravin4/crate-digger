@@ -31,6 +31,12 @@ describe("hand fixes", () => {
     expect(tier(prompt, "The Fame")).toBe("album-track");
   });
 
+  it("moves the Staff Pick and keeps exactly one", () => {
+    const { prompt } = applyFixes(gaga, [fix({ answer: "Chromatica", tier: "staff-pick" }), fix({ answer: "Harlequin", tier: "staff-pick" })]);
+    expect(tier(prompt, "Harlequin")).toBe("staff-pick");
+    expect(tier(prompt, "Chromatica")).toBe("album-track");
+  });
+
   it("adds an answer the data misses, and removes one it wrongly has", () => {
     const { prompt } = applyFixes(gaga, [fix({ answer: "Mayhem", tier: "radio-edit" }), fix({ answer: "Chromatica", remove: true })]);
     expect(prompt.answers.map((a) => a.name)).toEqual(["Harlequin", "The Fame", "Mayhem"]);
@@ -78,6 +84,7 @@ describe("selection helpers", () => {
     const five = smallListTiers(5);
     expect(five.filter((t) => t === "holy-grail")).toHaveLength(1);
     expect(five[0]).toBe("radio-edit");
+    for (let n = 3; n <= 10; n++) expect(smallListTiers(n).filter((t) => t === "staff-pick")).toHaveLength(1);
   });
 });
 

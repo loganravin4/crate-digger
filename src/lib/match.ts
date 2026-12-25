@@ -65,6 +65,12 @@ function tolerance(len: number): number {
   return 2;
 }
 
+/** Whether the input spells this name, case, punctuation and credits aside. Anything else gets a "did you mean…?". */
+export function spells(input: string, name: string): boolean {
+  const names = [normalize(name), loose(name)];
+  return names.includes(normalize(input)) || names.includes(loose(input));
+}
+
 export type MatchResult = { answer: Answer; corrected: boolean };
 
 /**
@@ -78,8 +84,7 @@ export function matchDetailed(prompt: Prompt, input: string): MatchResult | null
   const exact = indexFor(prompt).find((e) => e.key === key || e.key === looseKey);
   if (exact) {
     // A nickname or alias ("pharrell" for Pharrell Williams) is confirmed first, the way a typo is.
-    const canonical = [normalize(exact.answer.name), loose(exact.answer.name)];
-    return { answer: exact.answer, corrected: !canonical.includes(key) && !canonical.includes(looseKey) };
+    return { answer: exact.answer, corrected: !spells(input, exact.answer.name) };
   }
   const fuzzy = match(prompt, input);
   return fuzzy ? { answer: fuzzy, corrected: true } : null;

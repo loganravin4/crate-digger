@@ -145,7 +145,7 @@ describe("judge: year", () => {
   year(2015);
 
   it("dates the best-ranked original, skipping karaoke, and ignores a cover from another year", async () => {
-    expect(await judge("songs-2003", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("songs-2003", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "album-track" } });
     model.mockReturnValue({ correct: false, canonical: "", fame: "household", reason: "Hey Ya! came out in 2003." });
     expect(await judge("songs-2015", "Hey Ya!")).toEqual({ verdict: "wrong", reason: "Hey Ya! came out in 2003." });
     expect(model.mock.calls[0][0].user).toContain("dated 2003");
@@ -165,7 +165,7 @@ describe("judge: word in the title", () => {
   });
 
   it("accepts a real title from the era, and turns down one from before it", async () => {
-    expect(await judge("word-ya-2000", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("word-ya-2000", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "album-track" } });
     expect(await judge("word-ya-2005", "Hey Ya!")).toEqual({ verdict: "wrong", reason: "That one’s from 2003; this crate starts in 2005." });
     expect(model).not.toHaveBeenCalled();
   });
@@ -188,7 +188,7 @@ describe("judge: after the player turns down a suggestion", () => {
   });
 
   it("checks the guess itself when it isn't the suggestion, and keeps the catalog's song apart from the look-alike", async () => {
-    expect(await judge("word-hey", "hey ya", { exact: true })).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("word-hey", "hey ya", { exact: true })).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "album-track" } });
     expect(model).not.toHaveBeenCalled();
   });
 
@@ -212,7 +212,7 @@ describe("judge: after the player turns down a suggestion", () => {
 
   it("passes exact through the route", async () => {
     const res = await POST(new NextRequest("http://localhost/api/judge", { method: "POST", body: JSON.stringify({ promptId: "word-hey", guess: "hey ya", exact: true }) }));
-    expect(await res.json()).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await res.json()).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "album-track" } });
   });
 });
 
@@ -237,7 +237,7 @@ describe("judge: a theme in the title", () => {
   });
 
   it("accepts a real title with any of the words from the era, and turns down one from before it", async () => {
-    expect(await judge("theme-greeting", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "staff-pick" } });
+    expect(await judge("theme-greeting", "hey ya")).toEqual({ verdict: "correct", answer: { name: "Hey Ya!", tier: "album-track" } });
     expect(await judge("theme-greeting-late", "Hey Ya!")).toEqual({ verdict: "wrong", reason: "That one’s from 2003; this crate starts in 2005." });
     expect(model).not.toHaveBeenCalled();
   });
@@ -281,10 +281,10 @@ describe("judge: slow models", () => {
 });
 
 describe("judge: model", () => {
-  it("accepts a grounded yes, tiered by fame, never above Staff Pick", async () => {
+  it("accepts a grounded yes, tiered by fame, never above Album Track", async () => {
     model.mockReturnValue({ correct: true, canonical: "Bobby Z.", fame: "household", reason: "" });
     const v = await judge("prince-members", "Bobby Z");
-    expect(v).toEqual({ verdict: "correct", answer: { name: "Bobby Z.", tier: "staff-pick" } });
+    expect(v).toEqual({ verdict: "correct", answer: { name: "Bobby Z.", tier: "album-track" } });
     const req = model.mock.calls[0][0];
     expect(req.grounded).toBe(true);
     // The guess goes in as a quoted JSON string after the trusted details.
@@ -358,6 +358,13 @@ describe("judge: cache", () => {
       { prompt_id: "songs-pharrell", guess: "getlucky", verdict: "correct", name: "Get Lucky", tier: "album-track", source: "catalog", hits: 2 },
       { prompt_id: "songs-taylor-swift", guess: "folklore", verdict: "wrong", name: null, tier: null, source: "catalog", hits: 1 },
     ]);
+  });
+
+  it("re-tiers a stored verdict from before the one-Staff-Pick rule", async () => {
+    ({ sql } = await freshDb());
+    process.env.DATABASE_URL = "postgres://test";
+    await sql`insert into verdicts (prompt_id, guess, verdict, name, tier, source) values ('prince-members', 'bobbyz', 'correct', 'Bobby Z.', 'staff-pick', 'llm')`;
+    expect(await judge("prince-members", "Bobby Z")).toEqual({ verdict: "correct", answer: { name: "Bobby Z.", tier: "album-track" } });
   });
 
   it("doesn't cache an unsure verdict", async () => {

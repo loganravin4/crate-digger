@@ -14,7 +14,7 @@ type Ranked = { name: string; views: number; fits?: boolean };
 
 /**
  * answers: sorted by views, most first.
- * Radio Edit is the obvious handful, then bands by rank. One Holy Grail from the bottom quarter.
+ * Radio Edit is the obvious handful, the next one is the Staff Pick, then bands by rank. One Holy Grail from the bottom quarter.
  * known: the views that make an answer well-known for this template; the grail floor scales with it.
  * grailFloor: the least popularity a Holy Grail needs, for scales other than pageviews (Deezer rank).
  */
@@ -26,7 +26,7 @@ export function assignTiers<A extends Ranked>(
 ): { answers: (A & { tier: TierId })[]; grailCandidates: string[] } {
   const n = answers.length;
   const radio = Math.max(3, Math.min(8, Math.round(n * 0.06)));
-  const staff = radio + Math.max(4, Math.min(14, Math.round(n * 0.1)));
+  const staff = radio + 1;
   const album = Math.max(staff, Math.round(n * 0.45));
   const bside = Math.max(album, Math.round(n * 0.8));
   const tiered = answers.map((a, i) => ({

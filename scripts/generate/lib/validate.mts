@@ -16,6 +16,8 @@ export function problems(p: Prompt): string[] {
   if (bad.length) out.push(`unknown tier on ${bad.join(", ")}`);
   const grails = p.answers.filter((a) => a.tier === "holy-grail").length;
   if (grails !== 1) out.push(`${grails} Holy Grails`);
+  const staff = p.answers.filter((a) => a.tier === "staff-pick").length;
+  if (staff > 1) out.push(`${staff} Staff Picks`);
   // Two answers that read the same to the matcher can't both be found.
   const keys = p.answers.map((a) => normalize(a.name));
   const twice = [...new Set(keys.filter((k, i) => keys.indexOf(k) !== i))];

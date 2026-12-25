@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Prompt } from "@/data/types";
 import { dailyPrompts } from "@/lib/daily";
-import { match, matchDetailed, normalize } from "@/lib/match";
+import { match, matchDetailed, normalize, spells } from "@/lib/match";
 import { bandFor, MAX_TOTAL, pointsFor, ROUNDS, tierOf } from "@/lib/score";
+import { oneStaffPick } from "@/lib/tiers";
+import { assignTiers } from "../scripts/generate/tier.mts";
 import { packProblems, problems } from "../scripts/generate/lib/validate.mts";
 
 const prompt: Prompt = {
@@ -59,6 +61,29 @@ describe("matchDetailed", () => {
   });
 });
 
+describe("spells", () => {
+  it("is the same name, case, punctuation and credits aside, and nothing looser", () => {
+    expect(spells("hey ya", "Hey Ya!")).toBe(true);
+    expect(spells("Umbrella ft. Jay-Z", "Umbrella")).toBe(true);
+    expect(spells("silly", "Billy")).toBe(false);
+  });
+});
+
+describe("one Staff Pick per prompt", () => {
+  it("is the first answer past the Radio Edits, however long the list", () => {
+    for (const n of [40, 153, 400]) {
+      const { answers } = assignTiers("x", Array.from({ length: n }, (_, i) => ({ name: `Song ${i}`, views: 1_000_000 - i })));
+      expect(answers.filter((a) => a.tier === "staff-pick")).toHaveLength(1);
+      expect(answers[answers.findIndex((a) => a.tier === "staff-pick") - 1].tier).toBe("radio-edit");
+    }
+  });
+
+  it("keeps the first of several and scores the rest Album Track", () => {
+    const tiers = (["radio-edit", "staff-pick", "staff-pick", "b-side"] as const).map((tier) => ({ tier }));
+    expect(oneStaffPick(tiers).map((a) => a.tier)).toEqual(["radio-edit", "staff-pick", "album-track", "b-side"]);
+  });
+});
+
 describe("scoring", () => {
   it("scores by tier, nothing for a miss, and falls back on a bad tier", () => {
     expect(pointsFor("radio-edit")).toBe(10);
@@ -96,6 +121,10 @@ describe("prompt validation", () => {
     expect(problems({ ...good, answers: [{ name: "Hit", tier: "radio-edit" }] })).toContain("0 Holy Grails");
     expect(problems({ ...good, answers: [...good.answers, { name: "Odd", tier: "gold" as never }] })).toContain("unknown tier on Odd");
     expect(problems({ ...good, answers: [...good.answers, { name: "hit!", tier: "b-side" }] })).toContain("answers collide: hit");
+  });
+
+  it("wants no more than one Staff Pick", () => {
+    expect(problems({ ...good, answers: [...good.answers, { name: "A", tier: "staff-pick" }, { name: "B", tier: "staff-pick" }] })).toContain("2 Staff Picks");
   });
 
   it("wants a check with an artist id", () => {

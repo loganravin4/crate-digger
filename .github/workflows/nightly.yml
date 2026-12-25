@@ -61,6 +61,7 @@ jobs:
         run: |
           {
             cat scripts/generate/out/harvest.md 2>/dev/null || printf '## Harvested answers\nNo harvest output\n'
+            cat scripts/generate/out/reports.md 2>/dev/null || printf '## Reported prompts\nNo report output\n'
             echo "## Player misses"
             grep -B6 '^Missed by' scripts/generate/out/guesses.md 2>/dev/null | grep -E '^(## |Missed by)' || echo "None yet"
           } >> "$GITHUB_STEP_SUMMARY"

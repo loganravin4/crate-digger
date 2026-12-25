@@ -127,11 +127,10 @@ function albumTiers(releases: Release[]): { order: Release[]; tiers: TierId[] } 
   const bySongs = place((r) => r.score);
   const order = [...kept].sort((a, b) => byFans.get(a)! + bySongs.get(a)! - (byFans.get(b)! + bySongs.get(b)!) || b.score - a.score);
   const n = order.length;
-  const staff = 3 + Math.ceil((n - 3) * 0.35);
   const album = 3 + Math.ceil((n - 3) * 0.7);
   const tiers = order.map((r, i): TierId => {
     if (i < 3) return "radio-edit";
-    if (i < staff) return "staff-pick";
+    if (i === 3) return "staff-pick";
     if (i < album) return "album-track";
     return r.studio || r.fans >= median * 0.25 ? "b-side" : "white-label";
   });

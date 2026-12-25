@@ -65,6 +65,64 @@ test("a daily round: a miss, then a landed answer, logged once", async ({ page }
   expect(errors).toEqual([]);
 });
 
+/** Starts a practice round with /api/judge answering "slow one" only when released, and anything else at once. */
+async function judgedRound(page: Page, reply: object) {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/api/judge", async (route) => {
+    if (route.request().postDataJSON().guess === "slow one") await gate;
+    await route.fulfill({ json: reply });
+  });
+  await page.goto("/play/general/practice");
+  await page.getByRole("button", { name: "Drop the needle" }).click();
+  return { input: page.getByPlaceholder("Dig for something rare…"), release };
+}
+
+test("the round goes on while a guess is checked", async ({ page }) => {
+  const { input, release } = await judgedRound(page, { verdict: "wrong" });
+  await input.fill("slow one");
+  await input.press("Enter");
+  await expect(page.getByText("Checking “slow one”…")).toBeVisible();
+  await expect(input).toHaveValue("");
+  await input.fill("zzqx quick miss");
+  await input.press("Enter");
+  await expect(page.getByText(/quick miss” isn.t in this crate/)).toBeVisible();
+
+  await input.fill("half typed");
+  release();
+  await expect(page.getByText(/Tried: zzqx quick miss · slow one/)).toBeVisible();
+  await expect(input).toHaveValue("half typed");
+  await expect(input).toBeFocused();
+});
+
+test("a judged look-alike asks before it lands, and no means no", async ({ page }) => {
+  const { input } = await judgedRound(page, { verdict: "correct", answer: { name: "Zzbilly", tier: "b-side" } });
+  await input.fill("zzsilly");
+  await input.press("Enter");
+  await expect(page.getByRole("alertdialog")).toContainText("Zzbilly");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/zzsilly” isn.t in this crate/)).toBeVisible();
+
+  await input.fill("zzsilly");
+  await input.press("Enter");
+  await page.getByRole("button", { name: "Yes, dig it" }).click();
+  await expect(page.getByRole("status").getByText("+60")).toBeVisible();
+});
+
+test("a guess sent in time still counts when the clock runs out", async ({ page }) => {
+  await page.clock.install();
+  const { input, release } = await judgedRound(page, { verdict: "correct", answer: { name: "Slow One", tier: "b-side" } });
+  await expect(input).toBeVisible();
+  await page.clock.fastForward(27_000);
+  await input.fill("slow one");
+  await input.press("Enter");
+  await expect(page.getByText("Checking “slow one”…")).toBeVisible();
+  await page.clock.fastForward(4_000);
+  await expect(page.getByText("Time. Still checking “slow one”…")).toBeVisible();
+  release();
+  await expect(page.getByRole("status").getByText("+60")).toBeVisible();
+});
+
 for (const path of ["/privacy", "/accessibility"]) {
   test(`${path} gives a contact address, not a placeholder`, async ({ page }) => {
     await page.goto(path);

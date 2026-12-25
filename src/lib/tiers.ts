@@ -31,6 +31,12 @@ export function isTier(v: unknown): v is TierId {
   return typeof v === "string" && (TIER_IDS as readonly string[]).includes(v);
 }
 
+/** Answers with only the first Staff Pick kept (lists run best known first); the rest score Album Track. */
+export function oneStaffPick<A extends { tier: TierId }>(answers: A[]): A[] {
+  const pick = answers.findIndex((a) => a.tier === "staff-pick");
+  return answers.map((a, i) => (a.tier === "staff-pick" && i !== pick ? { ...a, tier: "album-track" } : a));
+}
+
 export function depthOf(tier: TierId): number {
   return TIER_IDS.indexOf(tier);
 }
