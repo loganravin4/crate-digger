@@ -153,6 +153,9 @@ export function drawResultCover(opts: {
   const words = (answer || "No find").toUpperCase().split(/\s+/);
   let size = s * 0.2;
   let lines: string[] = [];
+  const base = s * 0.78;
+  // A long answer shrinks rather than climb into the small print, or the stamp on a white label.
+  const ceiling = tier === "white-label" ? s * 0.35 : s * 0.14;
   for (; size > s * 0.06; size *= 0.9) {
     g.font = `900 ${Math.round(size)}px ${fonts.display}`;
     lines = [];
@@ -165,10 +168,10 @@ export function drawResultCover(opts: {
       } else line = t;
     }
     lines.push(line);
-    if (lines.length <= 4 && lines.every((l) => g.measureText(l).width <= s * 0.86)) break;
+    const top = base - (lines.length - 1) * size * 0.92 - g.measureText(lines[0]).actualBoundingBoxAscent;
+    if (lines.length <= 4 && top >= ceiling && lines.every((l) => g.measureText(l).width <= s * 0.86)) break;
   }
   const lh = size * 0.92;
-  const base = s * 0.78;
   lines.forEach((l, i) => g.fillText(l, s * 0.07, base - (lines.length - 1 - i) * lh));
   g.font = `800 ${Math.round(s * 0.05)}px ${fonts.display}`;
   const label = tier ? `${TIERS[tier].label.toUpperCase()} · +${TIERS[tier].points}` : "NOT IN THIS CRATE";
