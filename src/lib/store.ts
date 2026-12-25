@@ -8,13 +8,14 @@ import path from "node:path";
 import { neon } from "@neondatabase/serverless";
 import { cacheLife } from "next/cache";
 import type { Check, Prompt } from "@/data/types";
+import { oneStaffPick } from "@/lib/tiers";
 
 type Row = { id: string; text: string; rule: string | null; answers: unknown; check_spec: unknown };
 
 const toPrompt = (r: Row): Prompt | null => {
   if (!Array.isArray(r.answers)) return null;
   const check = r.check_spec && typeof r.check_spec === "object" ? (r.check_spec as Check) : undefined;
-  return { id: r.id, text: r.text, ...(r.rule ? { rule: r.rule } : {}), ...(check ? { check } : {}), answers: r.answers as Prompt["answers"] };
+  return { id: r.id, text: r.text, ...(r.rule ? { rule: r.rule } : {}), ...(check ? { check } : {}), answers: oneStaffPick(r.answers as Prompt["answers"]) };
 };
 
 function fixture(): Record<string, Prompt[]> | null {

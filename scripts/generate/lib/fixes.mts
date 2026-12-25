@@ -14,7 +14,7 @@ export async function loadFixes(sql: Sql | null): Promise<Fix[]> {
 
 /**
  * The prompt with its fixes applied, and the fixes that found nothing to change (an answer the data
- * no longer has), for the log. Naming a new Holy Grail demotes the old one to Album Track; a fix with
+ * no longer has), for the log. Naming a new Holy Grail or Staff Pick demotes the old one to Album Track; a fix with
  * a tier for an answer the prompt lacks adds it.
  */
 export function applyFixes(prompt: Prompt, fixes: Fix[]): { prompt: Prompt; unused: Fix[] } {
@@ -40,7 +40,7 @@ export function applyFixes(prompt: Prompt, fixes: Fix[]): { prompt: Prompt; unus
       answers.push(hit);
     }
     if (f.tier) {
-      if (f.tier === "holy-grail") for (const a of answers) if (a.tier === "holy-grail" && a !== hit) a.tier = "album-track";
+      if (f.tier === "holy-grail" || f.tier === "staff-pick") for (const a of answers) if (a.tier === f.tier && a !== hit) a.tier = "album-track";
       hit.tier = f.tier;
     }
     const taken = new Set(answers.flatMap((a) => [a.name, ...(a.aliases ?? [])]).map(normalize));

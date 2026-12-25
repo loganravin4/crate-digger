@@ -2,7 +2,7 @@
 // who types one is matched at once instead of waiting on the judge.
 import type { Answer, Prompt } from "../../../src/data/types.ts";
 import { normalize } from "../../../src/lib/match.ts";
-import { depthOf, isTier, type TierId } from "../../../src/lib/tiers.ts";
+import { depthOf, isTier, oneStaffPick, type TierId } from "../../../src/lib/tiers.ts";
 
 /** A correct row from the verdicts table. */
 export type Verdict = { name: string; tier: string; aliases: string[]; source: string; hits: number };
@@ -10,8 +10,8 @@ export type Verdict = { name: string; tier: string; aliases: string[]; source: s
 /** A model's verdict needs this many asks before it joins a list. Deezer's needs one. */
 export const MODEL_HITS = 2;
 
-/** The judge never grants Radio Edit or a Holy Grail; keep a harvested answer in its band. */
-const band = (t: TierId): TierId => (depthOf(t) < depthOf("staff-pick") ? "staff-pick" : depthOf(t) > depthOf("white-label") ? "white-label" : t);
+/** The judge never grants Radio Edit, the Staff Pick or a Holy Grail; keep a harvested answer in its band. */
+const band = (t: TierId): TierId => (depthOf(t) < depthOf("album-track") ? "album-track" : depthOf(t) > depthOf("white-label") ? "white-label" : t);
 
 /** The prompt with the new answers appended, and which those are. Answers already listed are skipped. */
 export function harvest(prompt: Prompt, verdicts: Verdict[], modelHits = MODEL_HITS): { prompt: Prompt; added: Answer[] } {
@@ -42,5 +42,5 @@ export function harvest(prompt: Prompt, verdicts: Verdict[], modelHits = MODEL_H
     });
     added.push({ name: g.best.name, ...(aliases.length ? { aliases } : {}), tier: band(g.best.tier as TierId) });
   }
-  return { prompt: added.length ? { ...prompt, answers: [...prompt.answers, ...added] } : prompt, added };
+  return { prompt: added.length ? { ...prompt, answers: [...oneStaffPick(prompt.answers), ...added] } : prompt, added };
 }

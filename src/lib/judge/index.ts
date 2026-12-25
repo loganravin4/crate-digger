@@ -1,7 +1,7 @@
 // Judges a guess that the browser's list didn't match. In order: the list itself (exact or typo),
 // the verdict cache, a Deezer catalog check by the prompt's `check`, then a model shown free
 // Wikipedia and Deezer results (and web search where a provider offers it for free).
-// Answers found this way score Staff Pick to White Label, never Radio Edit or the grail.
+// Answers found this way score Album Track to White Label, never Radio Edit, the Staff Pick or the grail.
 
 import type { Prompt } from "@/data/types";
 import { match, matchExact } from "@/lib/match";
@@ -107,7 +107,8 @@ async function judgeGuess(promptId: string, raw: string, opts: { defer?: Defer; 
   if (listed) return { verdict: "correct", answer: answerFor(prompt, listed.name, tierOf(listed), guess) };
 
   const prior = await cached(prompt.id, key);
-  if (prior) return settle(prior);
+  // The list may have been re-tiered since the verdict was stored.
+  if (prior) return settle(prior.answer ? { ...prior, answer: answerFor(prompt, prior.answer.name, prior.answer.tier, guess) } : prior);
 
   if (looksLikeInjection(guess)) return { verdict: "wrong", reason: "That doesn’t look like a title." };
 

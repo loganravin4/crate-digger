@@ -40,7 +40,14 @@ describe("harvesting confirmed answers", () => {
 
   it("keeps a harvested answer out of Radio Edit and Holy Grail", () => {
     const { added } = harvest(prompt, [v("Mine", { tier: "radio-edit" }), v("Ours", { tier: "holy-grail" })]);
-    expect(added.map((a) => a.tier)).toEqual(["staff-pick", "white-label"]);
+    expect(added.map((a) => a.tier)).toEqual(["album-track", "white-label"]);
+  });
+
+  it("leaves one Staff Pick on a list that had several", () => {
+    const old: Prompt = { ...prompt, answers: [...prompt.answers, { name: "august", tier: "staff-pick" }] };
+    const { prompt: next } = harvest(old, [v("Hits Different")]);
+    expect(next.answers.filter((x) => x.tier === "staff-pick").map((x) => x.name)).toEqual(["cardigan"]);
+    expect(problems(next)).toEqual([]);
   });
 
   it("ignores rows with an unknown tier", () => {

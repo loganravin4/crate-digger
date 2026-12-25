@@ -129,13 +129,13 @@ export function titleWords(title: string): string[] {
   return [...new Set(words)];
 }
 
-/** Tiers for a handful of names, best known first: the top third Radio Edit, the last one the Holy Grail. */
+/** Tiers for a handful of names, best known first: the top third Radio Edit, the next one the Staff Pick, the last one the Holy Grail. */
 export function smallListTiers(n: number): TierId[] {
   const radio = Math.max(1, Math.round(n / 3));
   return Array.from({ length: n }, (_, i): TierId => {
     if (i === n - 1) return "holy-grail";
     if (i < radio) return "radio-edit";
-    if (i < radio + Math.ceil((n - radio) / 3)) return "staff-pick";
+    if (i === radio) return "staff-pick";
     return i < n - 2 ? "album-track" : "b-side";
   });
 }

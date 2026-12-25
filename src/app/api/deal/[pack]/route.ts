@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { type NextRequest } from "next/server";
 import { PACKS } from "@/data/packs";
+import { oneStaffPick } from "@/lib/tiers";
 
 // One pack's set for one date: GET /api/deal/pop?date=2026-12-04. A 404 tells the game to use its
 // built-in pick. Only dates that have started somewhere in the world (UTC date + 1) are served, so
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/deal/[pack]"
     order by u.n`;
   if (!rows.length) return notFound();
 
-  const prompts = rows.map((r) => ({ id: r.id, text: r.text, ...(r.rule ? { rule: r.rule } : {}), answers: r.answers }));
+  const prompts = rows.map((r) => ({ id: r.id, text: r.text, ...(r.rule ? { rule: r.rule } : {}), answers: oneStaffPick(r.answers) }));
   // A deal never changes once it's served, so browsers and the CDN can keep it for the day.
   return Response.json(prompts, { headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400" } });
 }
