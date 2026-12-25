@@ -136,12 +136,15 @@ export function drawResultCover(opts: {
     g.rotate(-0.14);
     g.strokeStyle = "#bf3a22";
     g.lineWidth = s * 0.012;
-    g.strokeRect(-s * 0.22, -s * 0.06, s * 0.44, s * 0.12);
+    g.strokeRect(-s * 0.22, -s * 0.045, s * 0.44, s * 0.09);
     g.fillStyle = "#bf3a22";
+    const stamp = "PROMO · NOT FOR SALE";
     g.font = `900 ${Math.round(s * 0.05)}px ${fonts.display}`;
+    // Sized from its measured width, so it stays in the box in the fallback font too
+    g.font = `900 ${Math.floor((s * 0.05 * s * 0.38) / g.measureText(stamp).width)}px ${fonts.display}`;
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("PROMO · NOT FOR SALE", 0, 0);
+    g.fillText(stamp, 0, 0);
     g.restore();
   }
   g.fillStyle = fg;
