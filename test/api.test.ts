@@ -84,6 +84,12 @@ describe("POST /api/guess", () => {
     expect((await guess({ matched: "folklore", device: "device-0002" })).status).toBe(404);
   });
 
+  it("accepts an answer from the prompt's long tail", async () => {
+    await sql`update prompts set tail = '["Deep Cut"]'::jsonb where id = 'curated-1'`;
+    expect((await guess({ matched: "Deep Cut" })).status).toBe(200);
+    expect(await sql`select matched from guesses`).toEqual([{ matched: "Deep Cut" }]);
+  });
+
   it("won't confirm answers for prompts that aren't public yet", async () => {
     await addPrompt(sql, { id: "queued" });
     await addPrompt(sql, { id: "dealt-later" });
