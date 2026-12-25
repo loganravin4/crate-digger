@@ -365,10 +365,10 @@ function CrateReview({ picks, prompts, reportable }: { picks: Pick[]; prompts: P
   );
 }
 
-/** Flags a broken prompt. Enough reports pull it from upcoming deals. */
+/** Flags a broken prompt. Reports are listed in the nightly run's summary; nothing is pulled automatically from the curated packs. */
 function ReportButton({ promptId }: { promptId: string }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">(() => (hasReported(promptId) ? "sent" : "idle"));
-  if (state === "sent") return <span className="smallprint text-paper-mute">Reported. Thanks.</span>;
+  if (state === "sent") return <span className="smallprint text-paper-mute">Reported. We’ll take a look.</span>;
   return (
     <button
       type="button"

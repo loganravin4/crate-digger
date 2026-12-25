@@ -5,6 +5,7 @@
 // Per prompt: rounds played, how many passed or timed out, the answers found most, and the misses
 // typed by at least --min devices. A common miss is usually a correct answer the list lacks (or an
 // alias it should accept). Nothing is changed in the database.
+// Prompts players reported in the same days go to out/reports.md, for the nightly summary.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -36,6 +37,11 @@ const missed = await sql`
   where day > (now() at time zone 'utc')::date - ${days}::int
   group by prompt_id, miss having count(distinct device) >= ${min}::int
   order by n desc`;
+const reported = await sql`
+  select r.prompt_id as id, p.text, p.status, count(*)::int as n
+  from reports r join prompts p on p.id = r.prompt_id
+  where r.created_at > now() - ${days}::int * interval '1 day'
+  group by r.prompt_id, p.text, p.status order by n desc, r.prompt_id`;
 
 type Row = Record<string, string | number>; // query rows, shaped by the SQL above
 const foundBy = Map.groupBy(found as Row[], (r) => r.id);
@@ -52,4 +58,6 @@ for (const p of prompts) {
 const out = path.join(import.meta.dirname, "out", "guesses.md");
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, lines.join("\n"));
-console.error(`${prompts.length} prompts, ${missed.length} common misses. Wrote ${path.relative(process.cwd(), out)}.`);
+const reports = (reported as Row[]).map((r) => `- ${r.text}: ${r.n} (\`${r.id}\`${r.status === "retired" ? ", retired" : ""})`);
+fs.writeFileSync(path.join(path.dirname(out), "reports.md"), [`## Reported prompts, last ${days} days`, "", ...(reports.length ? reports : ["None"]), ""].join("\n"));
+console.error(`${prompts.length} prompts, ${missed.length} common misses, ${reported.length} reported. Wrote ${path.relative(process.cwd(), out)}.`);
