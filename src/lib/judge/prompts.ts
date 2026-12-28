@@ -3,8 +3,17 @@ import { findArtist } from "@/lib/catalog/deezer";
 import { normalize } from "@/lib/match";
 import { publicPrompt } from "@/lib/store";
 
-/** A prompt by id, if its answers are public (curated, or dealt up to tomorrow), mirroring /api/guess. */
-export const loadPrompt = (id: string): Promise<Prompt | null> => publicPrompt(id);
+const KEEP_MS = 5 * 60_000;
+const loaded = new Map<string, { at: number; prompt: Prompt }>();
+
+/** A prompt by id, if its answers are public (curated, or dealt up to tomorrow), mirroring /api/guess. Kept a few minutes: a round's guesses all need it. */
+export async function loadPrompt(id: string): Promise<Prompt | null> {
+  const hit = loaded.get(id);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.prompt;
+  const prompt = await publicPrompt(id);
+  if (prompt) loaded.set(id, { at: Date.now(), prompt });
+  return prompt;
+}
 
 /** The artist a prompt names, from its check or from text like "Name a song by Pharrell Williams". */
 export function artistOf(prompt: Prompt): string | undefined {

@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { deezer, type DeezerAlbum, type DeezerArtist, type DeezerTrack } from "../../../src/lib/catalog/deezer.ts";
-import { wiki } from "./http.mts";
+import { sparql, wiki } from "./http.mts";
 import { normalize } from "./wiki.mts";
 
 const CACHE = path.resolve(import.meta.dirname, "../.cache/deezer");
@@ -252,6 +252,24 @@ export async function artistReleases(artist: DeezerArtist): Promise<Release[]> {
     }
   }
   return [...out.values()].sort((a, b) => b.score - a.score);
+}
+
+/** Which of these acts (Deezer ids) have a studio album named after themselves, from Wikidata. */
+export async function selfTitledActs(ids: number[]): Promise<Set<number>> {
+  const out = new Set<number>();
+  for (let i = 0; i < ids.length; i += 40) {
+    // A date and an article, or it also finds a "Green Day" album that doesn't exist and an Ed Sheeran demo.
+    const rows = await sparql(`SELECT DISTINCT ?deezer WHERE {
+      VALUES ?deezer { ${ids.slice(i, i + 40).map((id) => `"${id}"`).join(" ")} }
+      VALUES ?kind { wd:Q482994 wd:Q208569 }
+      ?act wdt:P2722 ?deezer ; rdfs:label ?name .
+      ?album wdt:P175 ?act ; wdt:P31 ?kind ; rdfs:label ?name ; wdt:P577 ?date .
+      ?article schema:about ?album ; schema:isPartOf <https://en.wikipedia.org/> .
+      FILTER(lang(?name) = "en")
+    }`).catch(() => []);
+    for (const r of rows) out.add(Number(r.deezer));
+  }
+  return out;
 }
 
 /** Billboard's Year-End Hot 100 for a year from Wikipedia, in chart order. Empty if the table doesn't parse. */

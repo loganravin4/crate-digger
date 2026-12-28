@@ -1,10 +1,11 @@
 // Judges a guess that the browser's list didn't match. In order: the list itself (exact or typo),
 // the verdict cache, a Deezer catalog check by the prompt's `check`, then a model shown free
 // Wikipedia and Deezer results (and web search where a provider offers it for free).
-// Answers found this way score Album Track to White Label, never Radio Edit, the Staff Pick or the grail.
+// Answers found this way score Album Track to White Label, never Radio Edit, the Staff Pick or the
+// grail. The exception is a self-titled album, always a Radio Edit.
 
 import type { Prompt } from "@/data/types";
-import { match, matchExact } from "@/lib/match";
+import { match, matchExact, selfTitled } from "@/lib/match";
 import { tierOf } from "@/lib/score";
 import type { TierId } from "@/lib/tiers";
 import { cached, store, type Settled } from "./cache";
@@ -20,8 +21,8 @@ export type JudgeResult = { verdict: "correct" | "wrong" | "unsure"; answer?: Ju
 
 export const MAX_GUESS = 80;
 /** Total time for one judgment; the browser gives up a little after this. */
-const BUDGET_MS = 5500;
-const CATALOG_MS = 3000;
+const BUDGET_MS = 4000;
+const CATALOG_MS = 2500;
 /** How long a model may keep working after the round has moved on. */
 const MODEL_MS = 20_000;
 
@@ -50,7 +51,7 @@ const tidy = (reason: string) => reason.replace(/https?:\/\/\S+/g, "").replace(/
 function answerFor(prompt: Prompt, name: string, tier: TierId, guess: string): JudgeAnswer {
   const listed = matchExact(prompt, name);
   if (listed) return { name: listed.name, tier: tierOf(listed), ...(listed.aliases ? { aliases: listed.aliases } : {}) };
-  return { name, tier: clampTier(tier), ...(normalize(guess) !== normalize(name) ? { aliases: [guess] } : {}) };
+  return { name, tier: selfTitled(prompt.check, name) ? "radio-edit" : clampTier(tier), ...(normalize(guess) !== normalize(name) ? { aliases: [guess] } : {}) };
 }
 
 const settle = (s: Settled): JudgeResult => ({ verdict: s.verdict, ...(s.answer ? { answer: s.answer } : {}), ...(s.reason ? { reason: s.reason } : {}) });
@@ -98,15 +99,14 @@ export async function judge(promptId: string, raw: string, opts: { defer?: Defer
 async function judgeGuess(promptId: string, raw: string, opts: { defer?: Defer; exact?: boolean }): Promise<JudgeResult> {
   const start = Date.now();
   const guess = cleanGuess(raw);
-  const prompt = await loadPrompt(promptId);
-  if (!prompt) throw new UnknownPrompt(promptId);
   const key = normalize(guess);
+  const [prompt, prior] = await Promise.all([loadPrompt(promptId), key ? cached(promptId, key) : null]);
+  if (!prompt) throw new UnknownPrompt(promptId);
   if (!key) return { verdict: "wrong" };
 
   const listed = opts.exact ? matchExact(prompt, guess) : match(prompt, guess);
   if (listed) return { verdict: "correct", answer: answerFor(prompt, listed.name, tierOf(listed), guess) };
 
-  const prior = await cached(prompt.id, key);
   // The list may have been re-tiered since the verdict was stored.
   if (prior) return settle(prior.answer ? { ...prior, answer: answerFor(prompt, prior.answer.name, prior.answer.tier, guess) } : prior);
 

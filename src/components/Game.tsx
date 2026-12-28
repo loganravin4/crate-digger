@@ -51,6 +51,7 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
   const [tails, setTails] = useState<Record<string, string[]>>({});
   // Guesses off the list, out with /api/judge while the player keeps digging.
   const [pending, setPending] = useState<string[]>([]);
+  const holding = asking || pending.length > 0;
   // Changes when a round starts or lands, so a verdict for an earlier round is dropped.
   const roundId = useRef(0);
   // A verdict can land after later misses, when the tries its callback closed over are stale.
@@ -181,15 +182,15 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     [current, picks, persist, practice, dateKey],
   );
 
-  // No shake or select here: a verdict can land while the player is typing the next guess.
   const reject = useCallback((raw: string, reason?: string) => {
     sound.scratch();
     if (!triesRef.current.includes(raw)) triesRef.current = [...triesRef.current, raw];
     setTries(triesRef.current);
     setNotice({ kind: "rejected", text: reason ? `“${raw}”: ${reason}` : `“${raw}” isn’t in this crate. Keep digging.` });
+    setShakeKey((k) => k + 1);
   }, []);
 
-  /** Not on the list: ask the server, which checks a music catalog and then a model. The round goes on meanwhile. */
+  /** Not on the list: ask the server, which checks a music catalog and then a model. The player can keep typing meanwhile, off the clock. */
   const check = useCallback(
     async (raw: string, exact = false) => {
       if (!current) return;
@@ -246,24 +247,24 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
     }
   }, [picks, persist, startRound]);
 
-  // Clock. It holds while a "did you mean…?" is open.
+  // Clock. It holds while a "did you mean…?" is open or a guess is being checked: that wait isn't the player's.
   useEffect(() => {
-    if (phase !== "playing" || relaxed || asking) return;
+    if (phase !== "playing" || relaxed || holding) return;
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
-  }, [phase, relaxed, asking]);
+  }, [phase, relaxed, holding]);
 
   useEffect(() => {
-    if (phase !== "playing" || !asking) return;
+    if (phase !== "playing" || !holding) return;
     const from = Date.now();
     return () => {
       setDeadline((d) => d + (Date.now() - from));
       setNow(Date.now());
     };
-  }, [phase, asking]);
+  }, [phase, holding]);
 
   useEffect(() => {
-    if (phase !== "playing" || relaxed || now === 0 || asking) return;
+    if (phase !== "playing" || relaxed || now === 0 || holding) return;
     if (remaining <= 5 && remaining > 0 && lastTick.current !== remaining) {
       lastTick.current = remaining;
       sound.tick(remaining <= 3);
@@ -273,11 +274,9 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       const raw = (inputRef.current?.value ?? input).trim();
       const m = raw && current ? matchDetailed(current, raw) : null;
       if (m?.corrected) return setSuggestions([{ answer: m.answer, raw, judged: false }]);
-      // A guess sent in time still counts, so wait for its verdict.
-      if (!m && pending.length) return;
       commit(m?.answer ?? null, raw);
     }
-  }, [now, deadline, phase, relaxed, remaining, asking, current, commit, input, pending]);
+  }, [now, deadline, phase, relaxed, remaining, holding, current, commit, input]);
 
   useEffect(() => {
     if (phase === "playing" && !asking) inputRef.current?.focus({ preventScroll: true });
@@ -572,6 +571,17 @@ function AnswerBox({
 }) {
   const yesRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const shaken = useRef(shakeKey);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || shaken.current === shakeKey) return;
+    shaken.current = shakeKey;
+    // Restarted by hand, not with a new key: remounting would drop focus and the cursor mid-word.
+    row.classList.remove("shake");
+    void row.offsetWidth;
+    row.classList.add("shake");
+  }, [shakeKey, suggestion]);
   useEffect(() => {
     // A judged one can open mid-word: focus the box, so a stray space or Enter doesn't press "Yes".
     if (suggestion) (suggestion.judged ? askRef : yesRef).current?.focus({ preventScroll: true });
@@ -625,7 +635,7 @@ function AnswerBox({
       <label htmlFor="answer" className="sr-only">
         Your answer
       </label>
-      <div key={shakeKey} className={`flex items-stretch gap-2 ${shakeKey ? "shake" : ""}`}>
+      <div ref={rowRef} className="flex items-stretch gap-2">
         <input
           id="answer"
           ref={inputRef}
@@ -654,7 +664,7 @@ function AnswerBox({
         <p id="answer-notice" aria-live="polite" className="pt-1 text-sm leading-snug text-paper-dim">
           {pending.length > 0 && (
             <span className="block text-paper">
-              {timeUp ? "Time. Still checking" : "Checking"} {pending.map((p) => `“${p}”`).join(", ")}… {!timeUp && "Keep digging."}
+              {timeUp ? "Time. Still checking" : "Checking"} {pending.map((p) => `“${p}”`).join(", ")}… {!timeUp && (relaxed ? "Keep digging." : "The clock’s stopped, so keep digging.")}
             </span>
           )}
           {notice ? (

@@ -139,6 +139,20 @@ describe("judge: catalog", () => {
   });
 });
 
+describe("judge: self-titled albums", () => {
+  it("scores one Radio Edit, even one stored deeper before", async () => {
+    PROMPTS.push({ id: "albums-blake", text: "Name an album by Blake Shelton", check: { kind: "artist-album", artistId: 8638, artist: "Blake Shelton" }, answers: [{ name: "Pure BS", tier: "holy-grail" }] } as never);
+    deezer.artistAlbums.mockResolvedValue([{ id: 1, title: "Blake Shelton (Live)", record_type: "ep", fans: 678 }]);
+    expect(await judge("albums-blake", "blake shelton")).toEqual({ verdict: "correct", answer: { name: "Blake Shelton", tier: "radio-edit" } });
+
+    clearMemory();
+    ({ sql } = await freshDb());
+    process.env.DATABASE_URL = "postgres://test";
+    await sql`insert into verdicts (prompt_id, guess, verdict, name, tier, source) values ('albums-blake', 'blakeshelton', 'correct', 'Blake Shelton', 'album-track', 'catalog')`;
+    expect((await judge("albums-blake", "Blake Shelton")).answer?.tier).toBe("radio-edit");
+  });
+});
+
 describe("judge: year", () => {
   const year = (y: number) => PROMPTS.push({ id: `songs-${y}`, text: `Name a song released in ${y}`, check: { kind: "year-track", year: y }, answers: [{ name: "Placeholder", tier: "radio-edit" }] } as never);
   year(2003);

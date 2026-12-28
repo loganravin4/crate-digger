@@ -2,7 +2,7 @@
 // its popularity; a mismatch is a confident "no" with a reason; a miss means ask the model.
 
 import type { Check } from "@/data/types";
-import { artistAlbums, artistTop, deezer, getAlbum, searchTracks, type DeezerTrack } from "@/lib/catalog/deezer";
+import { artistAlbums, artistTop, deezer, getAlbum, searchTracks, type DeezerAlbum, type DeezerTrack } from "@/lib/catalog/deezer";
 import type { TierId } from "@/lib/tiers";
 import { findWord, hasWord } from "@/lib/words";
 import { sameTitle } from "./text";
@@ -19,39 +19,41 @@ const display = (t: DeezerTrack) => (t.title_short || t.title).replace(/\s*[([](
 const titleMatches = (guess: string, t: DeezerTrack) => sameTitle(guess, t.title_short || t.title) || sameTitle(guess, t.title);
 const byRank = (a: DeezerTrack, b: DeezerTrack) => (b.rank ?? 0) - (a.rank ?? 0);
 
-// An artist's top-track ranks barely move within a day; one lookup per artist per instance.
-const tops = new Map<number, { at: number; ranks: number[] }>();
-async function topRanks(artistId: number): Promise<number[]> {
-  const hit = tops.get(artistId);
-  if (hit && Date.now() - hit.at < 86_400_000) return hit.ranks;
-  const ranks = (await artistTop(artistId)).map((t) => t.rank);
-  tops.set(artistId, { at: Date.now(), ranks });
-  return ranks;
+/** One lookup per artist per instance per day: an artist's top tracks and albums barely move. */
+function daily<T>(load: (artistId: number) => Promise<T>) {
+  const kept = new Map<number, { at: number; value: T }>();
+  return async (artistId: number): Promise<T> => {
+    const hit = kept.get(artistId);
+    if (hit && Date.now() - hit.at < 86_400_000) return hit.value;
+    const value = await load(artistId);
+    kept.set(artistId, { at: Date.now(), value });
+    return value;
+  };
 }
+const topRanks = daily(async (id) => (await artistTop(id)).map((t) => t.rank));
+const albumsOf = daily<DeezerAlbum[]>((id) => artistAlbums(id));
 
 type Page = { data?: DeezerTrack[] };
 
 async function artistTrack(check: Extract<Check, { kind: "artist-track" }>, guess: string): Promise<CatalogResult> {
+  // Started together, since a player is waiting; the last two are only awaited when the first finds nothing.
+  const plain = deezer<Page>("/search", { q: `${check.artist} ${guess}`.replace(/"/g, ""), limit: 15 }).then((p) => p.data ?? [], () => []);
+  const albums = albumsOf(check.artistId).catch(() => []);
   let results = await searchTracks(check.artist, guess);
   let matches = results.filter((t) => titleMatches(guess, t));
   // The field search is exact; a plain query forgives typos and loose wording.
   if (!matches.length) {
-    const plain = (await deezer<Page>("/search", { q: `${check.artist} ${guess}`.replace(/"/g, ""), limit: 15 })).data ?? [];
-    results = [...results, ...plain];
-    matches = plain.filter((t) => titleMatches(guess, t));
+    results = [...results, ...(await plain)];
+    matches = results.filter((t) => titleMatches(guess, t));
   }
   matches.sort(byRank);
   const credited = (t: DeezerTrack) => t.artist?.id === check.artistId || !!t.contributors?.some((c) => c.id === check.artistId);
   let ours = matches.filter(credited);
   // Search results only carry the lead artist; a featured credit needs the full track.
   if (!ours.length) {
-    for (const t of matches.slice(0, 3)) {
-      const full = await deezer<DeezerTrack>(`/track/${t.id}`);
-      if (credited(full)) {
-        ours = [{ ...t, contributors: full.contributors }];
-        break;
-      }
-    }
+    const top = matches.slice(0, 3);
+    const full = await Promise.all(top.map((t) => deezer<DeezerTrack>(`/track/${t.id}`)));
+    ours = top.filter((_, i) => credited(full[i])).slice(0, 1);
   }
   if (ours.length) {
     const best = ours[0];
@@ -61,14 +63,14 @@ async function artistTrack(check: Extract<Check, { kind: "artist-track" }>, gues
   // A title the player knows from the right artist, just not a song: an album.
   const album =
     results.find((t) => t.artist?.id === check.artistId && t.album && sameTitle(guess, t.album.title)) ??
-    (await artistAlbums(check.artistId)).find((a) => a.record_type !== "single" && sameTitle(guess, a.title));
+    (await albums).find((a) => a.record_type !== "single" && sameTitle(guess, a.title));
   if (album) return { kind: "mismatch", reason: "That’s an album, not a song." };
   if (matches[0]) return { kind: "miss", hint: `Deezer has a track called “${display(matches[0])}” by ${matches[0].artist?.name}, not credited to ${check.artist}.` };
   return { kind: "miss" };
 }
 
 async function artistAlbum(check: Extract<Check, { kind: "artist-album" }>, guess: string): Promise<CatalogResult> {
-  const albums = await artistAlbums(check.artistId);
+  const [albums, songs] = await Promise.all([albumsOf(check.artistId), searchTracks(check.artist, guess).catch(() => [])]);
   const full = albums.filter((a) => a.record_type !== "single");
   const hit = full.filter((a) => sameTitle(guess, a.title)).sort((a, b) => (b.fans ?? 0) - (a.fans ?? 0))[0];
   if (hit) {
@@ -76,7 +78,7 @@ async function artistAlbum(check: Extract<Check, { kind: "artist-album" }>, gues
     return { kind: "hit", name, tier: clampTier(tierFromFans(hit.fans ?? 0, full.map((a) => a.fans ?? 0))) };
   }
   const single = albums.some((a) => a.record_type === "single" && sameTitle(guess, a.title));
-  const song = single || (await searchTracks(check.artist, guess)).some((t) => t.artist?.id === check.artistId && titleMatches(guess, t));
+  const song = single || songs.some((t) => t.artist?.id === check.artistId && titleMatches(guess, t));
   if (song) return { kind: "mismatch", reason: "That’s a song, not an album." };
   return { kind: "miss" };
 }
