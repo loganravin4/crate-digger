@@ -42,8 +42,8 @@ export const RULES = {
   themeMin: 15,
   /** Themes a pack takes at most, so each pack gets some. */
   themesPerPack: 2,
-  /** Members a group needs for a members prompt (a duo's two are a giveaway); past `groupMax` it's a rotating lineup, not a band people can name. */
-  groupMin: 3,
+  /** Members a group needs for a members prompt (with three or four there's nothing to dig for), the same floor as albums; past `groupMax` it's a rotating lineup, not a band people can name. */
+  groupMin: 5,
   groupMax: 10,
 };
 
