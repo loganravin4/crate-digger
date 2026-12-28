@@ -1,5 +1,5 @@
-import { neon } from "@neondatabase/serverless";
 import { type NextRequest } from "next/server";
+import { connect } from "@/lib/db";
 
 /** Reports from this many devices retire a prompt; the next publish swaps it out of upcoming deals. */
 const PULL_AT = 3;
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   const device = typeof body?.device === "string" ? body.device : "";
   if (!/^[a-z0-9-]{1,80}$/.test(promptId) || !/^[A-Za-z0-9-]{8,64}$/.test(device)) return Response.json({ ok: false }, { status: 400 });
 
-  const sql = neon(process.env.DATABASE_URL);
+  const sql = connect(process.env.DATABASE_URL);
   const [found] = await sql`
     with dealt as (
       select p.id from prompts p

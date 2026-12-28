@@ -1,5 +1,5 @@
-import { neon } from "@neondatabase/serverless";
 import { PACKS } from "@/data/packs";
+import { connect } from "@/lib/db";
 import { ROUNDS } from "@/lib/score";
 import { HAS_CONTACT_EMAIL } from "@/lib/site";
 
@@ -10,7 +10,7 @@ export async function GET() {
   const headers = { "Cache-Control": "no-store" };
   if (!process.env.DATABASE_URL) return Response.json({ ok: false, problems: ["no database configured"] }, { status: 503, headers });
   try {
-    const sql = neon(process.env.DATABASE_URL);
+    const sql = connect(process.env.DATABASE_URL);
     const rows = await sql`
       select k.pack,
         (select count(*) from prompts p where p.pack = k.pack and p.source = 'curated' and p.status = 'queued')::int as prompts,

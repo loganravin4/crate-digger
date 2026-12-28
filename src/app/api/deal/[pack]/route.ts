@@ -1,6 +1,6 @@
-import { neon } from "@neondatabase/serverless";
 import { type NextRequest } from "next/server";
 import { PACKS } from "@/data/packs";
+import { connect } from "@/lib/db";
 import { oneStaffPick } from "@/lib/tiers";
 
 // One pack's set for one date: GET /api/deal/pop?date=2026-12-04. A 404 tells the game to use its
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/deal/[pack]"
   const date = req.nextUrl.searchParams.get("date") ?? "";
   if (!process.env.DATABASE_URL || !PACKS.some((p) => p.id === pack) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return notFound();
 
-  const sql = neon(process.env.DATABASE_URL);
+  const sql = connect(process.env.DATABASE_URL);
   const rows = await sql`
     select p.id, p.text, p.rule, p.answers
     from deals d
