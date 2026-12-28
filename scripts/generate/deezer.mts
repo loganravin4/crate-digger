@@ -18,13 +18,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { Answer, Check, Prompt } from "../../src/data/types.ts";
-import { actWordSongs, OFFENSIVE, releasedBefore, artistById, artistReleases, type Release, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, findWord, wordSongs, yearEndHits } from "./lib/catalog.mts";
+import { actWordSongs, OFFENSIVE, releasedBefore, artistById, artistReleases, artistSongs, autoAliases, chartHits, cleanTitle, deezerStats, findWord, selfTitledActs, wordSongs, yearEndHits } from "./lib/catalog.mts";
 import { locked, openDb, writeCurated } from "./lib/db.mts";
 import { packProblems } from "./lib/validate.mts";
 import { applyFixes, loadFixes } from "./lib/fixes.mts";
 import { type Act, type Member, select, SINCE, THEMES, type ThemeId } from "./lib/select.mts";
 import { normalize } from "./lib/wiki.mts";
-import { assignTiers } from "./tier.mts";
+import { albumTiers, assignTiers } from "./tier.mts";
 import { PACK_IDS, type Pack, type TierId } from "./lib/types.mts";
 
 const { values: opt } = parseArgs({ options: { pack: { type: "string" }, only: { type: "string" }, kind: { type: "string" }, "dry-run": { type: "boolean" }, select: { type: "boolean" } } });
@@ -110,38 +110,6 @@ function finish(id: string, ranked: Ranked[], grailFloor: number, tiers?: TierId
     grail: answers.find((a) => a.tier === "holy-grail")?.name ?? "",
     radio: answers.filter((a) => a.tier === "radio-edit").map((a) => a.name),
   };
-}
-
-/**
- * An artist has a dozen or so albums, too few for percentile bands: the last few would land in White
- * Label though fans know them all ("folklore" did). Ranks by followers and by how known the songs
- * are together, keeps studio albums at B-Side or better, and drops side releases few people follow
- * (a 1,300-fan single collection made the Taylor Swift list).
- */
-function albumTiers(releases: Release[]): { order: Release[]; tiers: TierId[] } {
-  const studioFans = releases.filter((r) => r.studio).map((r) => r.fans).sort((a, b) => a - b);
-  const median = studioFans[Math.floor(studioFans.length / 2)] ?? 0;
-  const kept = releases.filter((r) => r.studio || r.fans >= median * 0.1);
-  const place = (key: (r: Release) => number) => new Map([...kept].sort((a, b) => key(b) - key(a)).map((r, i) => [r, i]));
-  const byFans = place((r) => r.fans);
-  const bySongs = place((r) => r.score);
-  const order = [...kept].sort((a, b) => byFans.get(a)! + bySongs.get(a)! - (byFans.get(b)! + bySongs.get(b)!) || b.score - a.score);
-  const n = order.length;
-  const album = 3 + Math.ceil((n - 3) * 0.7);
-  const tiers = order.map((r, i): TierId => {
-    if (i < 3) return "radio-edit";
-    if (i === 3) return "staff-pick";
-    if (i < album) return "album-track";
-    return r.studio || r.fans >= median * 0.25 ? "b-side" : "white-label";
-  });
-  // The grail is the least known studio album in the bottom half: a real album few would think of.
-  let grail = -1;
-  order.forEach((r, i) => {
-    if (r.studio && i >= n / 2) grail = i;
-  });
-  if (grail < 0) grail = n - 1;
-  tiers[grail] = "holy-grail";
-  return { order, tiers };
 }
 
 type Built = { prompt: Prompt; tail: string[]; note: string };
@@ -238,9 +206,13 @@ async function build(pack: Pack, spec: Spec): Promise<Built | null> {
   if (spec.kind === "albums") {
     const id = `${pack}-c-albums-${slug(artist.name)}`;
     const all = (await artistReleases(artist)).filter((r) => r.fans >= 50 || r.studio);
+    // Deezer lacks some debuts ("Blake Shelton", 2001), and a missing self-titled album is the first guess to fail.
+    const own = all.find((r) => normalize(r.name) === normalize(artist.name));
+    if (own) own.studio = true;
+    else if (SELF_TITLED.has(artist.id)) all.push({ name: artist.name, fans: 0, studio: true, score: 0 });
     const studio = all.filter((r) => r.studio).length;
     if (studio < 5) return log(`  ✗ ${artist.name}: only ${studio} albums`), null;
-    const { order: releases, tiers } = albumTiers(all);
+    const { order: releases, tiers } = albumTiers(all, artist.name);
     const out = finish(id, releases.map((r) => ({ name: r.name, aliases: r.aliases, views: r.score, fits: r.studio })), 0, tiers);
     const check: Check = { kind: "artist-album", artistId: artist.id, artist: artist.name };
     return {
@@ -282,6 +254,7 @@ ${pack}`);
   }
   process.exit(0);
 }
+const SELF_TITLED = await selfTitledActs(PACK_IDS.flatMap((p) => SPECS[p].flatMap((s) => (s.kind === "albums" ? [s.act.id] : []))));
 // A dry run still applies the fixes when it can read them, so the review shows what would be written.
 const fixes = await loadFixes(sql ?? (await openDb().catch(() => null)));
 const packs = PACK_IDS.filter((p) => !opt.pack || p === opt.pack);

@@ -1,4 +1,6 @@
 // Turns ranked answers into the game's fixed tiers, and decides whether a prompt is fit to publish.
+import { normalize } from "../../src/lib/match.ts";
+import type { Release } from "./lib/catalog.mts";
 import type { TierId } from "./lib/types.mts";
 
 /** Seeded so a rerun picks the same Holy Grail. */
@@ -53,4 +55,39 @@ export function gate(prompt: { known?: number; answers: { views: number; misfit?
   if (known < 6) fails.push(`only ${known} well-known answers`);
   if (!prompt.answers.some((a) => a.tier === "holy-grail")) fails.push("no Holy Grail candidate");
   return fails;
+}
+
+/**
+ * An artist has a dozen or so albums, too few for percentile bands: the last few would land in White
+ * Label though fans know them all ("folklore" did). Ranks by followers and by how known the songs
+ * are together, keeps studio albums at B-Side or better, and drops side releases few people follow
+ * (a 1,300-fan single collection made the Taylor Swift list). A self-titled album is one more Radio
+ * Edit whatever its numbers: it's what a player types first.
+ */
+export function albumTiers(all: Release[], artist: string): { order: Release[]; tiers: TierId[] } {
+  const own = all.find((r) => normalize(r.name) === normalize(artist));
+  const releases = all.filter((r) => r !== own);
+  const studioFans = releases.filter((r) => r.studio).map((r) => r.fans).sort((a, b) => a - b);
+  const median = studioFans[Math.floor(studioFans.length / 2)] ?? 0;
+  const kept = releases.filter((r) => r.studio || r.fans >= median * 0.1);
+  const place = (key: (r: Release) => number) => new Map([...kept].sort((a, b) => key(b) - key(a)).map((r, i) => [r, i]));
+  const byFans = place((r) => r.fans);
+  const bySongs = place((r) => r.score);
+  const order = [...kept].sort((a, b) => byFans.get(a)! + bySongs.get(a)! - (byFans.get(b)! + bySongs.get(b)!) || b.score - a.score);
+  const n = order.length;
+  const album = 3 + Math.ceil((n - 3) * 0.7);
+  const tiers = order.map((r, i): TierId => {
+    if (i < 3) return "radio-edit";
+    if (i === 3) return "staff-pick";
+    if (i < album) return "album-track";
+    return r.studio || r.fans >= median * 0.25 ? "b-side" : "white-label";
+  });
+  // The grail is the least known studio album in the bottom half: a real album few would think of.
+  let grail = -1;
+  order.forEach((r, i) => {
+    if (r.studio && i >= n / 2) grail = i;
+  });
+  if (grail < 0) grail = n - 1;
+  tiers[grail] = "holy-grail";
+  return own ? { order: [own, ...order], tiers: ["radio-edit", ...tiers] } : { order, tiers };
 }

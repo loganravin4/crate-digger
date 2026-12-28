@@ -4,7 +4,7 @@ import { dailyPrompts } from "@/lib/daily";
 import { match, matchDetailed, normalize, spells } from "@/lib/match";
 import { bandFor, MAX_TOTAL, pointsFor, ROUNDS, tierOf } from "@/lib/score";
 import { oneStaffPick } from "@/lib/tiers";
-import { assignTiers } from "../scripts/generate/tier.mts";
+import { albumTiers, assignTiers } from "../scripts/generate/tier.mts";
 import { packProblems, problems } from "../scripts/generate/lib/validate.mts";
 
 const prompt: Prompt = {
@@ -54,6 +54,26 @@ describe("matchDetailed", () => {
     expect(match(prompt, "Long Tail Sonk")).toBeNull();
   });
 
+  it("hears slang, dropped g's and missing articles", () => {
+    const dmx = { id: "d", text: "", answers: ["Where The Hood At", "Hood Blues", "Ruff Ryders' Anthem", "X Gon' Give It To Ya", "Ridin' for You", "Slippin'"].map((name) => ({ name, tier: "b-side" })) } as Prompt;
+    const found = (s: string) => matchDetailed(dmx, s);
+    expect(found("where da hood at")).toEqual({ answer: dmx.answers[0], corrected: true });
+    expect(found("where hood at")?.answer.name).toBe("Where The Hood At");
+    expect(found("wear da hood at")?.answer.name).toBe("Where The Hood At");
+    expect(found("rough riders anthem")?.answer.name).toBe("Ruff Ryders' Anthem");
+    expect(found("x gon give it")?.answer.name).toBe("X Gon' Give It To Ya");
+    expect(found("riding 4 u")?.answer.name).toBe("Ridin' for You");
+    expect(found("slipping")?.answer.name).toBe("Slippin'");
+    for (const s of ["hood", "the hood", "party up", "blues", "give it", "where"]) expect(found(s), s).toBeNull();
+  });
+
+  it("doesn't guess between two answers that are equally close", () => {
+    const two = { id: "2", text: "", answers: ["Love Me Now Baby", "Love Me Now Maybe", "Hey Ya", "Hey You"].map((name) => ({ name, tier: "b-side" })) } as Prompt;
+    expect(match(two, "love me now")).toBeNull();
+    expect(match(two, "hey u")).toBeNull();
+    expect(matchDetailed(two, "hey you")).toEqual({ answer: two.answers[3], corrected: false });
+  });
+
   it("rejects wrong and empty guesses", () => {
     expect(matchDetailed(prompt, "Halo")).toBeNull();
     expect(matchDetailed(prompt, "   ")).toBeNull();
@@ -81,6 +101,18 @@ describe("one Staff Pick per prompt", () => {
   it("keeps the first of several and scores the rest Album Track", () => {
     const tiers = (["radio-edit", "staff-pick", "staff-pick", "b-side"] as const).map((tier) => ({ tier }));
     expect(oneStaffPick(tiers).map((a) => a.tier)).toEqual(["radio-edit", "staff-pick", "album-track", "b-side"]);
+  });
+});
+
+describe("album tiers", () => {
+  const albums = ["Blake Shelton", ...Array.from({ length: 8 }, (_, i) => `Album ${i}`)].map((name, i) => ({ name, fans: i * 100, studio: true, score: i * 100 }));
+
+  it("makes a self-titled album a Radio Edit however few follow it, and costs no other album its tier", () => {
+    const { order, tiers } = albumTiers(albums, "Blake Shelton");
+    expect(tiers[order.findIndex((r) => r.name === "Blake Shelton")]).toBe("radio-edit");
+    const without = albumTiers(albums.slice(1), "Blake Shelton");
+    expect(tiers.slice(1)).toEqual(without.tiers);
+    expect(tiers.filter((t) => t === "holy-grail")).toHaveLength(1);
   });
 });
 
