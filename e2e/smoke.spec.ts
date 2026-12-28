@@ -97,6 +97,29 @@ test("the round goes on while a guess is checked", async ({ page }) => {
   await expect(input).toBeFocused();
 });
 
+test("a guess that couldn't be checked can be sent again and isn't a miss", async ({ page }) => {
+  const { input, release } = await judgedRound(page, { verdict: "busy" });
+  await input.fill("zzqx unlucky");
+  await input.press("Enter");
+  await expect(page.getByText("“zzqx unlucky” couldn’t be checked just now. Send it again.")).toBeVisible();
+  await expect(input).toHaveValue("zzqx unlucky");
+  await expect(page.getByText(/Tried:/)).toBeHidden();
+
+  await input.fill("slow one");
+  await input.press("Enter");
+  await expect(page.getByText("Checking “slow one”…")).toBeVisible();
+  await input.fill("half typed");
+  release();
+  await expect(page.getByText(/slow one” couldn.t be checked/)).toBeVisible();
+  await expect(input).toHaveValue("half typed");
+
+  await page.unroute("**/api/judge");
+  await page.route("**/api/judge", (route) => route.fulfill({ json: { verdict: "correct", answer: { name: "Zzqx Unlucky", tier: "b-side" } } }));
+  await input.fill("zzqx unlucky");
+  await input.press("Enter");
+  await expect(page.getByRole("status").getByText("+60")).toBeVisible();
+});
+
 test("a judged look-alike asks before it lands, and no means no", async ({ page }) => {
   const { input } = await judgedRound(page, { verdict: "correct", answer: { name: "Zzbilly", tier: "b-side" } });
   await input.fill("zzsilly");

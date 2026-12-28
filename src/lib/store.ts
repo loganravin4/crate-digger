@@ -5,9 +5,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { neon } from "@neondatabase/serverless";
 import { cacheLife } from "next/cache";
 import type { Check, Prompt } from "@/data/types";
+import { connect } from "@/lib/db";
 import { oneStaffPick } from "@/lib/tiers";
 
 type Row = { id: string; text: string; rule: string | null; answers: unknown; check_spec: unknown };
@@ -24,7 +24,7 @@ function fixture(): Record<string, Prompt[]> | null {
   return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), file), "utf8")) as Record<string, Prompt[]>;
 }
 
-const db = () => (process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null);
+const db = () => (process.env.DATABASE_URL ? connect(process.env.DATABASE_URL) : null);
 
 /**
  * A pack's live curated prompts: the practice pool, and the daily pick when no deal is published.

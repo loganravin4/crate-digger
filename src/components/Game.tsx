@@ -20,7 +20,7 @@ import { CrateScene, type CrateHandle } from "./crate/CrateScene";
 import { ArrowLeft, ArrowRight, SpeakerIcon } from "./icons";
 
 type Phase = "loading" | "intro" | "playing" | "dropping" | "landed" | "done";
-type Notice = { kind: "rejected" | "empty"; text: string } | null;
+type Notice = { kind: "rejected" | "empty" | "busy"; text: string } | null;
 /** An answer to confirm. `judged`: the server has already checked this guess, so a "no" is final. */
 type Suggestion = { answer: Answer; raw: string; judged: boolean };
 
@@ -202,6 +202,12 @@ export function Game({ meta, pool, practice = false }: { meta: PackMeta; pool: P
       const result = await judgeGuess(current.id, raw, { exact });
       if (roundId.current !== id) return;
       setPending((p) => p.filter((x) => x !== raw));
+      if (result.verdict === "busy") {
+        setNotice({ kind: "busy", text: `“${raw}” couldn’t be checked just now. Send it again.` });
+        // Ready to resend, unless they've started typing something else
+        setInput((v) => v || raw);
+        return;
+      }
       if (result.verdict !== "correct") return reject(raw, result.verdict === "wrong" ? result.reason : undefined);
       // The server's list has no long tail, so an answer in it takes its tier from here.
       const answer = matchExact(current, result.answer.name) ?? result.answer;

@@ -8,8 +8,8 @@ import type { Prompt } from "@/data/types";
 import { match, matchExact, selfTitled } from "@/lib/match";
 import { tierOf } from "@/lib/score";
 import type { TierId } from "@/lib/tiers";
-import { cached, store, type Settled } from "./cache";
-import { checkCatalog, type CatalogResult } from "./catalog";
+import { cached, recentMiss, rememberMiss, store, type Settled } from "./cache";
+import { checkCatalog } from "./catalog";
 import { modelCalls } from "./limit";
 import { askModel, type ModelVerdict } from "./model";
 import { checkFor, loadPrompt } from "./prompts";
@@ -17,7 +17,7 @@ import { normalize, plausiblySame } from "./text";
 import { clampTier, tierFromFame } from "./tier";
 
 export type JudgeAnswer = { name: string; tier: TierId; aliases?: string[] };
-export type JudgeResult = { verdict: "correct" | "wrong" | "unsure"; answer?: JudgeAnswer; reason?: string };
+export type JudgeResult = { verdict: "correct" | "wrong" | "unsure" | "busy"; answer?: JudgeAnswer; reason?: string };
 
 export const MAX_GUESS = 80;
 /** Total time for one judgment; the browser gives up a little after this. */
@@ -81,6 +81,45 @@ async function decide(prompt: Prompt, guess: string, key: string, model: ModelVe
   return s;
 }
 
+type CatalogMiss = { hint?: string; failed?: boolean };
+
+// Everyone gets the same seven prompts, so the same wrong guess often arrives many times at once
+const lookups = new Map<string, Promise<Settled | CatalogMiss>>();
+const asking = new Map<string, Promise<Settled | null>>();
+
+/** Joins the work already running for `key`, or starts it. */
+function shared<T>(running: Map<string, Promise<T>>, key: string, start: () => Promise<T>): Promise<T> {
+  const hit = running.get(key);
+  if (hit) return hit;
+  const p = start().finally(() => running.delete(key));
+  running.set(key, p);
+  return p;
+}
+
+/** The catalog's verdict, stored, or a miss with what it did see. */
+async function lookUp(prompt: Prompt, guess: string, key: string): Promise<Settled | CatalogMiss> {
+  const known = recentMiss(prompt.id, key);
+  if (known) return known;
+  // Prompts without a check (older database ones) get one from their text when it names an artist.
+  const found = await within(
+    checkFor(prompt).then((check) => checkCatalog(check, guess)),
+    CATALOG_MS,
+    null,
+  );
+  // Deezer failed or ran out of time, which says nothing about the guess, so don't remember it
+  if (!found) return { failed: true };
+  if (found.kind === "miss") {
+    rememberMiss(prompt.id, key, found.hint);
+    return { hint: found.hint };
+  }
+  const s: Settled =
+    found.kind === "hit"
+      ? { verdict: "correct", answer: answerFor(prompt, found.name, found.tier, guess), source: "catalog" }
+      : { verdict: "wrong", reason: found.reason, source: "catalog" };
+  await store(prompt.id, key, guess, s);
+  return s;
+}
+
 /**
  * `exact`: the player already turned down the list's closest answer ("Did you mean…?"), so only an
  * exact match counts as the list's, and anything else is checked like a guess off the list.
@@ -112,32 +151,21 @@ async function judgeGuess(promptId: string, raw: string, opts: { defer?: Defer; 
 
   if (looksLikeInjection(guess)) return { verdict: "wrong", reason: "That doesn’t look like a title." };
 
-  // Prompts without a check (older database ones) get one from their text when it names an artist.
-  const found: CatalogResult = await within(
-    checkFor(prompt).then((check) => checkCatalog(check, guess)),
-    CATALOG_MS,
-    { kind: "miss" },
-  );
-  if (found.kind === "hit") {
-    const s: Settled = { verdict: "correct", answer: answerFor(prompt, found.name, found.tier, guess), source: "catalog" };
-    await store(prompt.id, key, guess, s);
-    return settle(s);
-  }
-  if (found.kind === "mismatch") {
-    const s: Settled = { verdict: "wrong", reason: found.reason, source: "catalog" };
-    await store(prompt.id, key, guess, s);
-    return settle(s);
-  }
+  const work = `${prompt.id}\u0000${key}`;
+  const found = await shared(lookups, work, () => lookUp(prompt, guess, key));
+  if ("verdict" in found) return settle(found);
 
-  if (!modelCalls.take("all")) return { verdict: "unsure" };
+  // Without the catalog's answer an open question isn't a miss: sending the guess again may settle it
+  const open: JudgeResult = { verdict: found.failed ? "busy" : "unsure" };
+  if (!asking.has(work) && !modelCalls.take("all")) return open;
   // Free models can take ten seconds or more. The round waits a few; past that the verdict lands
   // after the response, in the cache, so the next player who types it gets an instant answer.
-  const pending = askModel(prompt, guess, found.hint, MODEL_MS).then((m) => (m ? decide(prompt, guess, key, m) : null));
+  const pending = shared(asking, work, () => askModel(prompt, guess, found.hint, MODEL_MS).then((m) => (m ? decide(prompt, guess, key, m) : null)));
   const LATE = Symbol("late");
   const live = await within<Settled | null | typeof LATE>(pending, BUDGET_MS - (Date.now() - start), LATE);
   if (live === LATE) {
     opts.defer?.(() => pending.catch(() => null));
-    return { verdict: "unsure" };
+    return open;
   }
-  return live ? settle(live) : { verdict: "unsure" };
+  return live ? settle(live) : open;
 }

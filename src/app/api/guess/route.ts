@@ -1,5 +1,5 @@
-import { neon } from "@neondatabase/serverless";
 import { type NextRequest } from "next/server";
+import { connect } from "@/lib/db";
 
 const MAX_MISSES = 15;
 const MAX_LENGTH = 60;
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     return Response.json({ ok: false }, { status: 400 });
   const misses = [...new Set((raw as string[]).map(norm).filter(Boolean))];
 
-  const sql = neon(process.env.DATABASE_URL);
+  const sql = connect(process.env.DATABASE_URL);
   const [row] = await sql`
     with prompt as (
       select p.id from prompts p
