@@ -35,12 +35,16 @@ export function checkFor(prompt: Prompt): Promise<Check | undefined> {
       const m = prompt.text.match(/\b(songs?|albums?|tracks?|singles?) by (?:the )?(.+)$/i);
       if (!m) return undefined;
       const name = m[2].trim();
-      const found = await findArtist(name).catch(() => null);
+      const found = await findArtist(name);
       // Only the artist the prompt means: "Prince" mustn't resolve to "Prince Royce".
       if (!found || normalize(found.name) !== normalize(name)) return undefined;
       const kind = /^album/i.test(m[1]) ? "artist-album" : "artist-track";
       return { kind, artistId: found.id, artist: found.name } as Check;
-    })();
+    })().catch(() => {
+      // Deezer failed, so ask again next time
+      inferred.delete(prompt.id);
+      return undefined;
+    });
     inferred.set(prompt.id, hit);
   }
   return hit;

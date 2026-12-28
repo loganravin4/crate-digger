@@ -22,16 +22,39 @@ export type DeezerTrack = {
 
 type Page<T> = { data?: T[]; total?: number; next?: string; error?: { message?: string; code?: number } };
 
-/** One GET with a timeout and a retry on Deezer's quota error (code 4). */
+// Deezer allows 50 requests per 5 s per address: a burst of 5, then one every 115 ms, stays under it
+const GAP_MS = 115;
+const BURST = 5;
+const NEW_WAIT_MS = 700;
+const FOLLOW_UP_WAIT_MS = 2000;
+let nextFree = 0;
+
+export const resetDeezer = () => {
+  nextFree = 0;
+};
+
+/** Waits for a place under the quota, or throws when the line is too long to be worth joining. */
+async function slot(maxWaitMs: number): Promise<void> {
+  const now = Date.now();
+  const wait = nextFree - now;
+  if (wait > maxWaitMs) throw new Error("Deezer is busy");
+  nextFree = Math.max(nextFree, now - (BURST - 1) * GAP_MS) + GAP_MS;
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+}
+
+/** One GET with a timeout, paced under Deezer's quota, with a retry when it's refused anyway (code 4). */
 export async function deezer<T>(path: string, params: Record<string, string | number> = {}, timeoutMs = 4000): Promise<T> {
   const url = new URL(path.startsWith("http") ? path : BASE + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
   for (let attempt = 0; attempt < 3; attempt++) {
+    // Searches start a check; letting its later calls wait longer means a check that starts can finish
+    await slot(path.startsWith("/search") && attempt === 0 ? NEW_WAIT_MS : FOLLOW_UP_WAIT_MS);
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`Deezer ${res.status} for ${url.pathname}`);
     const body = (await res.json()) as T & { error?: { code?: number; message?: string } };
     if (body.error?.code === 4) {
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      // Other instances can share this address, so our own count may run low
+      nextFree = Math.max(nextFree, Date.now() + 1000);
       continue;
     }
     if (body.error) throw new Error(`Deezer error ${body.error.code}: ${body.error.message}`);

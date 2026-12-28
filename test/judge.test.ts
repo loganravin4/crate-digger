@@ -391,6 +391,48 @@ describe("judge: cache", () => {
   });
 });
 
+describe("judge: many players at once", () => {
+  it("shares one catalog lookup and one model call for the same guess", async () => {
+    model.mockReturnValue({ correct: false, canonical: "", fame: "deep", reason: "Not theirs." });
+    const all = await Promise.all(Array.from({ length: 25 }, () => judge("songs-taylor-swift", "Popular Miss")));
+    expect(all.every((v) => v.verdict === "wrong")).toBe(true);
+    expect(deezer.searchTracks).toHaveBeenCalledTimes(1);
+    expect(model).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't look a known miss up again while the model is still unsure", async () => {
+    model.mockImplementation(() => {
+      throw new Error("down");
+    });
+    await judge("songs-taylor-swift", "Popular Miss");
+    expect((await judge("songs-taylor-swift", "Popular Miss")).verdict).toBe("unsure");
+    expect(deezer.searchTracks).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks a guess up again after Deezer failed", async () => {
+    model.mockImplementation(() => {
+      throw new Error("down");
+    });
+    deezer.searchTracks.mockRejectedValueOnce(new Error("Deezer is busy"));
+    expect((await judge("songs-taylor-swift", "cardigan")).verdict).toBe("busy");
+    expect((await judge("songs-taylor-swift", "cardigan")).verdict).toBe("correct");
+  });
+
+  it("is busy, not unsure, only when the catalog couldn't be asked", async () => {
+    modelCalls.reset();
+    for (let i = 0; i < 60; i++) modelCalls.take("all");
+    expect((await judge("songs-taylor-swift", "Checked Miss")).verdict).toBe("unsure");
+    deezer.searchTracks.mockRejectedValueOnce(new Error("Deezer is busy"));
+    expect((await judge("songs-taylor-swift", "Unchecked Guess")).verdict).toBe("busy");
+  });
+
+  it("keeps an album match when the song search fails", async () => {
+    PROMPTS.push({ id: "albums-taylor-swift", text: "Name an album by Taylor Swift", check: { kind: "artist-album", artistId: TAYLOR, artist: "Taylor Swift" }, answers: [{ name: "1989", tier: "radio-edit" }] });
+    deezer.searchTracks.mockRejectedValue(new Error("Deezer is busy"));
+    expect((await judge("albums-taylor-swift", "folklore")).verdict).toBe("correct");
+  });
+});
+
 describe("POST /api/judge", () => {
   const post = (body: unknown, ip = "203.0.113.7") =>
     POST(new NextRequest("http://test/api/judge", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-forwarded-for": `${ip}, 10.0.0.1` } }));
@@ -412,6 +454,7 @@ describe("POST /api/judge", () => {
     for (let i = 0; i < 20; i++) expect((await post({ promptId: "songs-taylor-swift", guess: "Shake It Off" })).status).toBe(200);
     const res = await post({ promptId: "songs-taylor-swift", guess: "Shake It Off" });
     expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ verdict: "busy" });
     expect((await post({ promptId: "songs-taylor-swift", guess: "Shake It Off" }, "198.51.100.2")).status).toBe(200);
   });
 });
