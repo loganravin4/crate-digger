@@ -2,7 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { cleanGuess, judge, MAX_GUESS, UnknownPrompt } from "@/lib/judge";
 import { perIp } from "@/lib/judge/limit";
 
-// The browser stops waiting at about six seconds; a slow model verdict finishes after the response
+// The browser stops waiting at about four and a half seconds; a slow model verdict finishes after the response
 // (see judge), within this limit.
 export const maxDuration = 30;
 

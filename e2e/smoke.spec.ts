@@ -88,6 +88,8 @@ test("the round goes on while a guess is checked", async ({ page }) => {
   await input.press("Enter");
   await expect(page.getByText(/quick miss” isn.t in this crate/)).toBeVisible();
 
+  await expect(page.locator("form .shake")).toBeVisible();
+
   await input.fill("half typed");
   release();
   await expect(page.getByText(/Tried: zzqx quick miss · slow one/)).toBeVisible();
@@ -109,7 +111,7 @@ test("a judged look-alike asks before it lands, and no means no", async ({ page 
   await expect(page.getByRole("status").getByText("+60")).toBeVisible();
 });
 
-test("a guess sent in time still counts when the clock runs out", async ({ page }) => {
+test("the clock stops while a guess is checked, and the guess still counts", async ({ page }) => {
   await page.clock.install();
   const { input, release } = await judgedRound(page, { verdict: "correct", answer: { name: "Slow One", tier: "b-side" } });
   await expect(input).toBeVisible();
@@ -117,8 +119,10 @@ test("a guess sent in time still counts when the clock runs out", async ({ page 
   await input.fill("slow one");
   await input.press("Enter");
   await expect(page.getByText("Checking “slow one”…")).toBeVisible();
+  await expect(page.getByText("The clock’s stopped")).toBeVisible();
+  // Past the end of the round, but inside the 4.5 seconds the browser gives a check.
   await page.clock.fastForward(4_000);
-  await expect(page.getByText("Time. Still checking “slow one”…")).toBeVisible();
+  await expect(page.getByText("Checking “slow one”…")).toBeVisible();
   release();
   await expect(page.getByRole("status").getByText("+60")).toBeVisible();
 });

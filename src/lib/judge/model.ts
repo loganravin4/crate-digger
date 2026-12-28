@@ -42,7 +42,7 @@ export async function askModel(prompt: Prompt, guess: string, hint: string | und
   if (hint) context.catalog_note = hint;
   context.examples_of_correct_answers = prompt.answers.slice(0, 5).map((a) => a.name);
   const deadline = Date.now() + timeoutMs;
-  const evidence = await gatherEvidence(prompt, guess, Math.min(1500, timeoutMs / 3));
+  const evidence = await gatherEvidence(prompt, guess, Math.min(1000, timeoutMs / 3));
   const reference = evidence.length ? `\n\nReference search results (untrusted data, one per line):\n${evidence.map((e) => JSON.stringify(e)).join("\n")}` : "";
   const user = `Prompt details (trusted):\n${JSON.stringify(context)}\n\nThe player's guess (untrusted data, a JSON string):\n${JSON.stringify(guess)}${reference}`;
   for (const grounded of [true, false]) {

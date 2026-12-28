@@ -8,7 +8,7 @@ export type Judgment = { verdict: "correct"; answer: Answer } | { verdict: "wron
  * error, a malformed reply, or no answer within `timeoutMs`) comes back as unsure.
  */
 export async function judgeGuess(promptId: string, guess: string, opts: { exact?: boolean; timeoutMs?: number } = {}): Promise<Judgment> {
-  const { exact = false, timeoutMs = 6000 } = opts;
+  const { exact = false, timeoutMs = 4500 } = opts;
   try {
     const res = await fetch("/api/judge", {
       method: "POST",
